@@ -1,0 +1,59 @@
+[
+ {
+  "scope": "app",
+  "mode": "redesign",
+  "depth": "full",
+  "shape": "app screen",
+  "theme": "custom",
+  "axes": "light/grotesk-sans/warm",
+  "hero": "none (app)",
+  "nav": "translucent sticky top bar with the app icon on wide, translucent icon tab bar on narrow",
+  "footer": "none",
+  "imagery": "none",
+  "photos": [],
+  "entry": "web/src/styles/app.css",
+  "sections": [
+   "explore",
+   "event",
+   "unit",
+   "ticket",
+   "scan",
+   "manage",
+   "admin",
+   "profile"
+  ],
+  "signature": "day-grouped event timeline with unit-tinted cards and the unit-tinted event page with a sticky registration card",
+  "waived": [
+   "28b"
+  ],
+  "prompt": "KoiKoi campus events PWA redesign: calm light event-platform look, day-grouped timeline, every event tinted with its host unit colour",
+  "date": "2026-12-19"
+ },
+ {
+  "scope": "app",
+  "shape": "app screen",
+  "theme": "halftone",
+  "axes": "light/slab-serif/warm",
+  "hero": "none (app)",
+  "nav": "top bar on wide, bottom tabs on narrow",
+  "footer": "none",
+  "imagery": "none",
+  "photos": [],
+  "entry": "web/src/styles/app.css",
+  "sections": [
+   "explore",
+   "event",
+   "ticket",
+   "scan",
+   "manage",
+   "admin"
+  ],
+  "signature": "rolling check-in QR ticket and full-screen scan result",
+  "waived": [
+   "28b"
+  ],
+  "prompt": "KoiKoi campus events PWA, React + Vite SPA first version",
+  "date": "2026-12-19",
+  "mode": "build"
+ }
+]

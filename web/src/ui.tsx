@@ -1,0 +1,172 @@
+import { useId, useRef, type CSSProperties, type ReactNode } from "react";
+import { Form, Link, useNavigation, useRouteLoaderData } from "react-router";
+import type { EventSummary, Failure, Me, UnitRef } from "./api";
+
+export const useMe = () => (useRouteLoaderData("root") as { user: Me | null }).user;
+
+const dayFmt = new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", weekday: "short" });
+const dateFmt = new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric" });
+const weekdayFmt = new Intl.DateTimeFormat("zh-TW", { weekday: "short" });
+// 後端給台北時間、不帶時區（可能有微秒）；只取到分鐘，當成裝置當地時間解析，Safari 也吃得下
+const date = (s: string) => new Date(s.slice(0, 16));
+export const day = (s: string) => dayFmt.format(date(s));
+export const time = (s: string) => s.slice(11, 16);
+const sameDay = (start: string, end: string) => start.slice(0, 10) === end.slice(0, 10);
+export const hours = (start: string, end: string) =>
+  sameDay(start, end) ? `${time(start)}–${time(end)}` : `${time(start)} 至 ${day(end)} ${time(end)}`;
+export const when = (start: string, end: string) => `${day(start)} ${hours(start, end)}`;
+
+// "sv" 的日期格式剛好是 YYYY-MM-DD，用裝置當地時間
+const isoDay = (d: Date) => d.toLocaleDateString("sv");
+function dayLabel(key: string) {
+  const now = new Date();
+  if (key === isoDay(now)) return "今天";
+  if (key === isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))) return "明天";
+  return dateFmt.format(date(`${key}T00:00`));
+}
+
+/** 主辦單位的標記：代表色加上名稱第一個字。 */
+export function UnitMark({ unit }: { unit: UnitRef }) {
+  return (
+    <span className="mark" style={{ "--unit": unit.color } as CSSProperties} aria-hidden="true">
+      {Array.from(unit.name)[0]}
+    </span>
+  );
+}
+
+/** 日曆方塊：上面月份，下面日期。 */
+export function Cal({ at }: { at: string }) {
+  const d = date(at);
+  return (
+    <span className="cal" aria-hidden="true">
+      <span>{d.getMonth() + 1}月</span>
+      <b className="num">{d.getDate()}</b>
+    </span>
+  );
+}
+
+/** 依日期分組的時間軸；只合併相鄰的同一天，保留後端給的順序。 */
+// 封面服務沒開時不留破圖
+export const Cover = ({ id, className, lazy }: { id: string; className: string; lazy?: boolean }) => (
+  <img className={className} src={`/covers/${id}.png`} alt="" width={1200} height={630}
+    loading={lazy ? "lazy" : undefined} fetchPriority={lazy ? undefined : "high"} decoding="async" onError={(e) => { e.currentTarget.hidden = true; }} />
+);
+
+export function EventList({ events, empty, to = (e) => `/events/${e.id}`, note, showUnit = true }: {
+  events: EventSummary[];
+  empty: ReactNode;
+  to?: (e: EventSummary) => string;
+  note?: (e: EventSummary) => ReactNode;
+  showUnit?: boolean;
+}) {
+  if (events.length === 0) return <div className="empty">{empty}</div>;
+  const days: { key: string; events: EventSummary[] }[] = [];
+  for (const e of events) {
+    const key = e.startTime.slice(0, 10);
+    const last = days.at(-1);
+    if (last?.key === key) last.events.push(e);
+    else days.push({ key, events: [e] });
+  }
+  return (
+    <ol className="timeline">
+      {days.map((d) => (
+        <li key={d.key} className="day">
+          <h2 className="day-head">
+            <b>{dayLabel(d.key)}</b>
+            <span>{weekdayFmt.format(date(`${d.key}T00:00`))}</span>
+          </h2>
+          <ul className="cards">
+            {d.events.map((e) => (
+              <li key={e.id} className="ev" data-status={e.status} style={{ "--unit": e.unit.color } as CSSProperties}>
+                <div className="ev-body">
+                  <p className="meta num">{hours(e.startTime, e.endTime)}</p>
+                  <h3><Link to={to(e)} viewTransition>{e.title}</Link></h3>
+                  {showUnit && <p className="meta line"><UnitMark unit={e.unit} />{e.unit.name}</p>}
+                  <p className="meta line"><Icon name="pin" />{e.location}</p>
+                  <p className="note">{note ? note(e) : <Status e={e} />}</p>
+                </div>
+                <Cover id={e.id} className="thumb" lazy />
+              </li>
+            ))}
+          </ul>
+        </li>
+      ))}
+    </ol>
+  );
+}
+
+export function Status({ e }: { e: EventSummary }) {
+  if (e.status === "OPEN") return <span className="num meta">剩 {e.remaining} 位</span>;
+  return <span className="tag" data-status={e.status}>{e.statusLabel}</span>;
+}
+
+export function Submit({ children, className = "btn", name, value, formNoValidate }: {
+  children: ReactNode; className?: string; name?: string; value?: string; formNoValidate?: boolean;
+}) {
+  const nav = useNavigation();
+  const busy = nav.state === "submitting" && (!name || nav.formData?.get(name) === value);
+  return (
+    <button type="submit" className={className} name={name} value={value} formNoValidate={formNoValidate} disabled={busy} aria-busy={busy}>
+      {children}
+    </button>
+  );
+}
+
+export function Alert({ data }: { data: unknown }) {
+  const f = data as Failure | undefined;
+  if (!f?.error) return null;
+  return (
+    <div className="alert" role="alert">
+      <p>{f.error}</p>
+      {f.errors && <ul>{f.errors.map((x) => <li key={x}>{x}</li>)}</ul>}
+    </div>
+  );
+}
+
+/** 不可逆的動作先確認：安全的按鈕拿焦點，確認鍵才真的送出。 */
+export function Confirm({ label, ariaLabel, title, confirm, intent, children, className = "btn btn--line" }: {
+  label: string; ariaLabel?: string; title: string; confirm: string; intent: string; children?: ReactNode; className?: string;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  // React 的 autoFocus 只在掛載時生效，對話框打開時才把焦點交給欄位或安全的按鈕
+  const open = () => {
+    ref.current?.showModal();
+    ref.current?.querySelector<HTMLElement>("input:not([type=hidden]), [data-safe]")?.focus();
+  };
+  return (
+    <>
+      <button type="button" className={className} aria-label={ariaLabel} onClick={open}>{label}</button>
+      <dialog ref={ref} className="confirm" aria-labelledby={id}>
+        <Form method="post" onSubmit={() => ref.current?.close()}>
+          <h2 id={id}>{title}</h2>
+          {children}
+          <div className="row">
+            <button type="button" className="btn btn--line" data-safe onClick={() => ref.current?.close()}>返回</button>
+            <button type="submit" className="btn btn--danger" name="intent" value={intent}>{confirm}</button>
+          </div>
+        </Form>
+      </dialog>
+    </>
+  );
+}
+
+const ICONS = {
+  ok: <path d="M5 12.5l4.5 4.5L19 7.5" />,
+  again: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v6M12 16.5v.5" /></>,
+  no: <path d="M6 6l12 12M18 6L6 18" />,
+  pin: <><path d="M12 21s-7-6-7-11.5a7 7 0 0 1 14 0C19 15 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
+  explore: <><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2 5-5 2 2-5z" /></>,
+  ticket: <path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1.5a2.5 2.5 0 0 0 0 5V16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1.5a2.5 2.5 0 0 0 0-5zM14.5 6v2M14.5 11v2M14.5 16v2" />,
+  manage: <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></>,
+  profile: <><circle cx="12" cy="8" r="4" /><path d="M4.5 20c1.4-3.3 4.2-5 7.5-5s6.1 1.7 7.5 5" /></>,
+  qr: <><rect x="4" y="4" width="6" height="6" rx="1" /><rect x="14" y="4" width="6" height="6" rx="1" /><rect x="4" y="14" width="6" height="6" rx="1" /><path d="M14 14h2v2h-2zM18 18h2v2h-2zM18 14h2M14 18v2" /></>,
+};
+
+export function Icon({ name }: { name: keyof typeof ICONS }) {
+  return (
+    <svg viewBox="0 0 24 24" className="icon" aria-hidden="true" fill="none" stroke="currentColor" strokeWidth="2" strokeLinecap="round" strokeLinejoin="round">
+      {ICONS[name]}
+    </svg>
+  );
+}

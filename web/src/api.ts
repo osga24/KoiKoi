@@ -1,0 +1,110 @@
+import { redirect } from "react-router";
+
+// 型別對應 docs/api.md
+export type UnitRef = { id: string; name: string; color: string };
+export type UnitType = "ADMINISTRATIVE" | "DEPARTMENT" | "STUDENT_ASSOCIATION" | "CLUB";
+export type Unit = UnitRef & { type: UnitType; typeLabel: string; description: string; active: boolean };
+export type EventStatus = "CANCELLED" | "ENDED" | "ONGOING" | "FULL" | "OPEN";
+export type EventSummary = {
+  id: string; title: string; unit: UnitRef; location: string; startTime: string; endTime: string;
+  capacity: number; registered: number; checkedIn: number; remaining: number; creditHours: number | null;
+  status: EventStatus; statusLabel: string;
+};
+export type EventDetail = EventSummary & {
+  description: string; canManage: boolean; canRegister: boolean; canCancel: boolean;
+  registration: { active: boolean; registeredAt: string; checkedInAt: string | null } | null;
+};
+export type MenuItem = { key: "EXPLORE" | "MY_EVENTS" | "MANAGE" | "PROFILE"; label: string; path: string };
+export type Me = {
+  id: string; email: string; name: string | null; studentId: string | null;
+  needsWelcome: boolean; admin: boolean; menu: MenuItem[];
+};
+export type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null };
+export type Profile = {
+  totalCount: number; totalHours: number; thisSemesterCount: number;
+  semesters: { semester: string; count: number; hours: number; events: ProfileEvent[] }[];
+  absent: ProfileEvent[];
+};
+export type CheckInResult = { name: string; studentId: string; checkedInAt: string; checkedIn: number; registered: number };
+export type Guest = {
+  userId: string; studentId: string; name: string; email: string; registeredAt: string;
+  checkedInAt: string | null; checkInType: "QR" | "MANUAL" | null; checkInLabel: string | null;
+};
+export type Problem = { status: number; detail: string; code?: string; errors?: string[]; result?: CheckInResult };
+
+export class ApiError extends Error {
+  constructor(readonly status: number, readonly problem: Problem) {
+    super(problem.detail);
+  }
+}
+
+function xsrfToken() {
+  const m = document.cookie.match(/(?:^|; )XSRF-TOKEN=([^;]*)/);
+  return m ? decodeURIComponent(m[1]) : "";
+}
+
+export async function api<T = void>(path: string, init: { method?: string; body?: unknown; signal?: AbortSignal } = {}): Promise<T> {
+  const method = init.method ?? "GET";
+  const headers: Record<string, string> = { Accept: "application/json" };
+  let body: BodyInit | undefined;
+  if (init.body instanceof FormData) body = init.body;
+  else if (init.body !== undefined) {
+    body = JSON.stringify(init.body);
+    headers["Content-Type"] = "application/json";
+  }
+  if (method !== "GET") headers["X-XSRF-TOKEN"] = xsrfToken();
+
+  let res: Response;
+  try {
+    res = await fetch(path, { method, headers, body, signal: init.signal, credentials: "same-origin" });
+  } catch (e) {
+    if ((e as Error).name === "AbortError") throw e;
+    throw new ApiError(0, { status: 0, detail: "連不上伺服器，請檢查網路後再試一次" });
+  }
+  if (res.ok) return (res.status === 204 ? undefined : await res.json()) as T;
+  const problem: Problem = res.headers.get("Content-Type")?.includes("json")
+    ? await res.json()
+    : { status: res.status, detail: res.status === 401 ? "請先登入" : "伺服器發生錯誤，請稍後再試" };
+  throw new ApiError(res.status, { ...problem, status: res.status });
+}
+
+export const getSession = () => api<{ user: Me | null }>("/api/session");
+
+function loginUrl(request: Request) {
+  const url = new URL(request.url);
+  return `/login?next=${encodeURIComponent(url.pathname + url.search)}`;
+}
+
+/** 需要登入的頁面：未登入去登入頁，還沒填姓名去 /welcome。 */
+export async function requireUser(request: Request) {
+  const { user } = await getSession();
+  if (!user) throw redirect(loginUrl(request));
+  if (user.needsWelcome) throw redirect(`/welcome?next=${encodeURIComponent(new URL(request.url).pathname)}`);
+  return user;
+}
+
+/** loader 裡的 401（例如 session 過期）一律轉去登入。 */
+export async function load<T>(request: Request, path: string): Promise<T> {
+  try {
+    return await api<T>(path, { signal: request.signal });
+  } catch (e) {
+    if (e instanceof ApiError && e.status === 401) throw redirect(loginUrl(request));
+    throw e;
+  }
+}
+
+export type Failure = { error: string; errors?: string[] };
+
+/** action 失敗時回給畫面顯示；401 轉去登入。 */
+export function failure(e: unknown, request: Request): Failure {
+  if (e instanceof ApiError) {
+    if (e.status === 401) throw redirect(loginUrl(request));
+    return { error: e.problem.detail, errors: e.problem.errors };
+  }
+  throw e;
+}
+
+/** 下一頁只接受站內路徑，避免 ?next= 被拿來導去別的網站。 */
+export function safeNext(next: string | null) {
+  return next && next.startsWith("/") && !next.startsWith("//") ? next : "/";
+}
