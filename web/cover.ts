@@ -5,23 +5,10 @@ import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { render } from "takumi-js";
 import type { Node } from "takumi-js/helpers";
+import { EVENT_PAGE, fetchEvent as fetchFrom, H, originOf, W, when, withOg, type Ev as Cover } from "./og.ts";
 
-export const W = 1200;
-export const H = 630;
 const INK = "#14203e";
 const ACCENT = "#e3401f";
-
-type Cover = { id: string; title: string; unit: { name: string; color: string }; location: string; startTime: string; endTime: string };
-type Ev = Cover & { description?: string };
-
-// 後端給台北時間、不帶時區；當成 UTC 解析再用 UTC 格式化，結果和主機時區無關
-const dayFmt = new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", weekday: "short", timeZone: "UTC" });
-const day = (s: string) => dayFmt.format(new Date(`${s.slice(0, 16)}Z`));
-const time = (s: string) => s.slice(11, 16);
-export const when = (start: string, end: string) =>
-  start.slice(0, 10) === end.slice(0, 10)
-    ? `${day(start)} ${time(start)}–${time(end)}`
-    : `${day(start)} ${time(start)} 至 ${day(end)} ${time(end)}`;
 
 const channel = (c: number) => (c <= 0.04045 ? c / 12.92 : ((c + 0.055) / 1.055) ** 2.4);
 const luminance = (hex: string) => {
@@ -35,8 +22,6 @@ export const textOn = (bg: string) => {
 };
 
 export const glyph = (title: string) => title.match(/[\p{L}\p{N}]/u)?.[0] ?? "K";
-
-export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
 const box = (style: Node["style"], children: Node[]): Node => ({ type: "container", style, children });
 const text = (text: string, style: Node["style"]): Node => ({ type: "text", text, style });
@@ -85,15 +70,10 @@ export const renderCover = (e: Cover) => render(cover(e, icon), { width: W, heig
 
 // .env 裡留空的值當成沒設定
 const API = process.env.KOIKOI_API || "http://localhost:8080";
-const PUBLIC_URL = process.env.KOIKOI_PUBLIC_URL?.replace(/\/$/, "");
+const PUBLIC_URL = process.env.KOIKOI_PUBLIC_URL;
 const INDEX = new URL(`${process.env.KOIKOI_WEB_DIST || "./dist"}/`.replace(/\/+$/, "/"), import.meta.url);
 
-async function fetchEvent(id: string): Promise<Ev | null> {
-  const res = await fetch(`${API}/api/events/${id}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000) });
-  if (res.status === 404) return null;
-  if (!res.ok) throw new Error(`api ${res.status}`);
-  return res.json();
-}
+const fetchEvent = (id: string) => fetchFrom(API, id);
 
 // shortcut: 整包清空而不是 LRU，活動數上千時再換
 // ETag 加上啟動時間：改了封面樣式重啟後，瀏覽器不會拿舊圖的 304
@@ -103,7 +83,7 @@ const covers = new Map<string, { etag: string; png: Uint8Array }>();
 const server = createServer(async (req, res) => {
   const path = new URL(req.url ?? "/", "http://x").pathname;
   const img = path.match(/^\/covers\/([A-Za-z0-9]{1,32})\.png$/);
-  const page = path.match(/^\/events\/([A-Za-z0-9]{1,32})\/?$/);
+  const page = path.match(EVENT_PAGE);
   try {
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, { Allow: "GET, HEAD" }).end();
@@ -125,25 +105,7 @@ const server = createServer(async (req, res) => {
     } else if (page) {
       let html = await readFile(new URL("index.html", INDEX), "utf8");
       const e = await fetchEvent(page[1]);
-      if (e) {
-        const origin = PUBLIC_URL || `http://${req.headers.host}`;
-        const description = `${when(e.startTime, e.endTime)}，${e.location}`;
-        const meta = [
-          `<meta property="og:type" content="website" />`,
-          `<meta property="og:site_name" content="KoiKoi" />`,
-          `<meta property="og:title" content="${escape(e.title)}" />`,
-          `<meta property="og:description" content="${escape(description)}" />`,
-          `<meta property="og:url" content="${escape(`${origin}/events/${e.id}`)}" />`,
-          `<meta property="og:image" content="${escape(`${origin}/covers/${e.id}.png`)}" />`,
-          `<meta property="og:image:width" content="${W}" />`,
-          `<meta property="og:image:height" content="${H}" />`,
-          `<meta name="twitter:card" content="summary_large_image" />`,
-          `<meta name="description" content="${escape(description)}" />`,
-        ].join("\n    ");
-        html = html
-          .replace("<title>KoiKoi</title>", `<title>${escape(e.title)} - KoiKoi</title>`)
-          .replace("</head>", `  ${meta}\n  </head>`);
-      }
+      if (e) html = withOg(html, e, originOf(req.headers, PUBLIC_URL));
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
       res.end(req.method === "HEAD" ? undefined : html);
     } else {

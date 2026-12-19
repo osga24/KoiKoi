@@ -1,6 +1,6 @@
 import { Form, Link, redirect, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { api, failure, load, type CheckInResult, type EventDetail, type EventSummary, type Guest, type Unit } from "../api";
-import { Alert, Confirm, EventList, Submit, UnitMark, time, useMe, when } from "../ui";
+import { Alert, Confirm, EventList, ShareLink, Submit, UnitMark, time, useMe, when } from "../ui";
 
 type ManagedUnit = { unit: Unit; events: EventSummary[] };
 
@@ -169,6 +169,7 @@ export function ManageEvent() {
         {open && <Link className="btn" to={`/manage/events/${e.id}/scan`}>掃描報到</Link>}
         <Link className="btn btn--line" to={`/manage/events/${e.id}/edit`}>編輯</Link>
         {guests.length > 0 && <a className="btn btn--line" href={`/api/manage/events/${e.id}/guests.csv`} download>匯出名單</a>}
+        {open && <ShareLink id={e.id} title={e.title} />}
       </div>
       {open && (
         <Form method="post" className="inline-form" key={data && "checked" in data ? data.checked.checkedInAt : "manual"}>

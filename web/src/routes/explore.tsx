@@ -1,7 +1,7 @@
 import type { CSSProperties } from "react";
 import { Form, Link, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { api, failure, type EventDetail, type EventSummary, type Unit } from "../api";
-import { Alert, Cal, Confirm, Cover, EventList, Icon, Submit, UnitMark, day, hours, time, useMe } from "../ui";
+import { Alert, Cal, Confirm, Cover, EventList, ShareLink, Icon, Submit, UnitMark, day, hours, time, useMe } from "../ui";
 import { NotifyButton } from "../push";
 
 export async function exploreLoader({ request }: LoaderFunctionArgs) {
@@ -53,7 +53,10 @@ export function EventPage() {
       <Cover id={e.id} className="cover" />
       <div className="event-head">
         <h1>{e.title}</h1>
-        <p className="host"><UnitMark unit={e.unit} /><Link to={`/units/${e.unit.id}`}>{e.unit.name}</Link></p>
+        <div className="row host-row">
+          <p className="host"><UnitMark unit={e.unit} /><Link to={`/units/${e.unit.id}`}>{e.unit.name}</Link></p>
+          <ShareLink id={e.id} title={e.title} />
+        </div>
       </div>
       <dl className="facts">
         <div>

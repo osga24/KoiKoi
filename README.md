@@ -18,7 +18,7 @@
 cd web && pnpm install && pnpm dev   # 前端 http://localhost:5173，/api 轉給 :8080
 ```
 
-活動封面圖由另一個小服務即時產生（活動頁、列表縮圖與分享預覽），要看到圖就再開一個終端機：`cd web && pnpm cover`（:8081，`/covers` 由 Vite 轉過去）。沒開時頁面照常運作，只是沒有圖。
+活動封面圖由另一個小服務即時產生（活動頁、列表縮圖與分享預覽），要看到圖就再開一個終端機：`cd web && pnpm cover`（:8081，`/covers` 由 Vite 轉過去）。沒開時頁面照常運作，只是沒有圖。開發伺服器也會替活動頁加上分享預覽，`pnpm tunnel` 的網址貼到 LINE 就看得到。
 
 用 iPhone 測試（相機需要 HTTPS）：`pnpm dev:lan`，手機開 `https://<電腦的區網 IP>:5173`，略過自簽憑證警告。
 
@@ -28,7 +28,7 @@ cd web && pnpm build        # 型別檢查並輸出靜態檔到 web/dist
 cd web && pnpm test         # 封面服務的測試
 ```
 
-正式環境由反向代理分流：`/api/` 給 Spring Boot（:8080），`/covers/` 和 `/events/<活動編號>` 給 `pnpm cover`（:8081，後者回傳加上分享預覽標籤的 `web/dist/index.html`），其他路徑提供 `web/dist` 的靜態檔、找不到時回 `index.html`。分享預覽需要設定 `KOIKOI_PUBLIC_URL`，見 `.env.example`。
+正式環境由反向代理分流：`/api/` 給 Spring Boot（:8080），`/covers/` 和 `/events/<活動編號>` 給 `pnpm cover`（:8081，後者回傳加上分享預覽標籤的 `web/dist/index.html`），其他路徑提供 `web/dist` 的靜態檔、找不到時回 `index.html`。分享預覽的圖片網址取自 `KOIKOI_PUBLIC_URL`，沒設定時用反向代理帶來的 `X-Forwarded-Host`，見 `.env.example`。
 
 推播（活動時間、地點變更與取消）只在 HTTPS 而且加入主畫面後才收得到，iPhone 要用有正式憑證的網址測試，`pnpm dev:lan` 的自簽憑證不行。沒設定金鑰時用暫時金鑰，重啟後要重新開啟通知；正式環境用 `npx web-push generate-vapid-keys` 產生，設定方式見 `.env.example`。
 

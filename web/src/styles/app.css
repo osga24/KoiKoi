@@ -234,6 +234,15 @@ dd { margin: 0; }
 .cover { width: 100%; aspect-ratio: 1200 / 630; object-fit: cover; border-radius: var(--radius-card); box-shadow: var(--shadow-card); }
 .event h1 { max-width: 20ch; font-size: var(--text-3xl); line-height: 1.2; }
 .host { display: flex; align-items: center; gap: var(--space-xs); color: var(--color-ink-2); font-weight: 600; }
+.host-row { justify-content: space-between; }
+.share { position: relative; display: inline-flex; }
+.share-tip {
+  position: absolute; top: calc(100% + var(--space-2xs)); left: 50%; z-index: 1; translate: -50% 0;
+  padding: var(--space-3xs) var(--space-sm); border-radius: var(--radius-pill); background: var(--color-ink); color: var(--color-accent-ink);
+  font-size: var(--text-xs); font-weight: 600; white-space: nowrap; pointer-events: none;
+  transition: opacity var(--dur-short) var(--ease-out);
+}
+.share-tip:empty { opacity: 0; }
 .facts { display: grid; gap: var(--space-md); margin: 0; }
 .facts dd { display: flex; align-items: center; gap: var(--space-sm); min-width: 0; }
 .facts dd > span:last-child { display: grid; min-width: 0; }

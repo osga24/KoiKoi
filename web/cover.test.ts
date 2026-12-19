@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { escape, glyph, H, renderCover, textOn, W, when } from "./cover.ts";
+import { glyph, renderCover, textOn } from "./cover.ts";
+import { escape, H, originOf, W, when, withOg } from "./og.ts";
 
 test("字色挑對比高的那個", () => {
   assert.equal(textOn("#1971c2"), "#ffffff");
@@ -20,6 +21,25 @@ test("大字跳過標點", () => {
 
 test("跳脫 HTML", () => {
   assert.equal(escape(`"><script>&'`), "&#34;&#62;&#60;script&#62;&#38;&#39;");
+});
+
+test("分享預覽的網址：對外網址優先，其次是通道或反向代理帶來的標頭", () => {
+  assert.equal(originOf({ host: "localhost:5173" }), "http://localhost:5173");
+  assert.equal(originOf({ host: "localhost:5173", "x-forwarded-host": "koi.ga24.me", "x-forwarded-proto": "https" }), "https://koi.ga24.me");
+  assert.equal(originOf({ host: "x", "x-forwarded-host": "a.tw, b.tw" }), "http://a.tw");
+  assert.equal(originOf({ host: "x" }, "https://koikoi.tw/"), "https://koikoi.tw");
+  assert.equal(originOf({ host: "x" }, ""), "http://x");
+});
+
+test("og 標籤插進 head 而且有跳脫", () => {
+  const html = withOg("<head><title>KoiKoi</title></head>", {
+    id: "E1", title: `<b>"講座"</b>`, unit: { name: "u", color: "#000000" }, location: "A&B",
+    startTime: "2026-12-21T13:30:00", endTime: "2026-12-21T15:30:00",
+  }, "https://koikoi.tw");
+  assert.match(html, /<title>&#60;b&#62;&#34;講座&#34;&#60;\/b&#62; - KoiKoi<\/title>/);
+  assert.match(html, /og:image" content="https:\/\/koikoi.tw\/covers\/E1.png"/);
+  assert.match(html, /og:description" content="12\/21（週一） 13:30–15:30，A&#38;B"/);
+  assert.ok(html.trimEnd().endsWith("</head>"));
 });
 
 test("畫得出 PNG", async () => {

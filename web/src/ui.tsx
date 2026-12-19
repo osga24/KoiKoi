@@ -1,4 +1,4 @@
-import { useId, useRef, type CSSProperties, type ReactNode } from "react";
+import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { Form, Link, useNavigation, useRouteLoaderData } from "react-router";
 import type { EventSummary, Failure, Me, UnitRef } from "./api";
 
@@ -46,6 +46,43 @@ export function Cal({ at }: { at: string }) {
 }
 
 /** 依日期分組的時間軸；只合併相鄰的同一天，保留後端給的順序。 */
+/** 手機叫出系統分享選單，不支援的瀏覽器改成複製連結。 */
+export function ShareLink({ id, title }: { id: string; title: string }) {
+  const [tip, setTip] = useState("");
+  const last = useRef("");
+  const timer = useRef(0);
+
+  async function share() {
+    const url = `${location.origin}/events/${id}`;
+    if (navigator.share) {
+      try {
+        return await navigator.share({ title, url });
+      } catch (e) {
+        if ((e as DOMException).name === "AbortError") return;
+      }
+    }
+    let text = "已複製連結";
+    try {
+      await navigator.clipboard.writeText(url);
+    } catch {
+      text = "無法複製連結";
+    }
+    // VoiceOver 不會重念和上一次一樣的訊息
+    if (text === last.current) text += "\u00a0";
+    last.current = text;
+    setTip(text);
+    clearTimeout(timer.current);
+    timer.current = window.setTimeout(() => setTip(""), 2500);
+  }
+
+  return (
+    <span className="share">
+      <button type="button" className="btn btn--line" onClick={share}><Icon name="share" />分享</button>
+      <span className="share-tip" role="status">{tip}</span>
+    </span>
+  );
+}
+
 // 封面服務沒開時不留破圖
 export const Cover = ({ id, className, lazy }: { id: string; className: string; lazy?: boolean }) => (
   <img className={className} src={`/covers/${id}.png`} alt="" width={1200} height={630}
