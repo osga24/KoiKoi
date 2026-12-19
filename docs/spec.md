@@ -146,7 +146,7 @@
 | EVT-03 | 取消活動（保留紀錄） | M1 |
 | EVT-04 | 單位活動管理列表：報名人數、報到人數 | M1 |
 | EVT-05 | 報名名單（含報到狀態）與匯出 CSV | M1 |
-| EVT-06 | 封面圖片 | M2 |
+| EVT-06 | 封面圖片：依活動資料自動產生，用於活動頁、列表縮圖與分享預覽 | M2 |
 | EVT-07 | 候補名單與自動遞補 | M2 |
 | EVT-08 | 發訊息給所有報名者 | M2 |
 | EVT-09 | 報名自訂問題（例：葷素）、需核准的活動 | M3 |
@@ -195,10 +195,10 @@
 
 | 編號 | 需求 | 里程碑 |
 |---|---|:-:|
-| NTF-01 | 推播通知（Web Push） | M2 |
+| NTF-01 | 推播通知（Web Push） | M1 |
 | NTF-02 | 報名確認、取消確認 | M2 |
 | NTF-03 | 活動前 1 天、1 小時提醒 | M2 |
-| NTF-04 | 活動變更、取消通知 | M2 |
+| NTF-04 | 活動時間、地點變更與取消通知 | M1 |
 | NTF-05 | 候補遞補通知 | M2 |
 | NTF-06 | 依使用者設定選擇推播或 email；推播失敗改寄 email | M2 |
 
@@ -335,11 +335,13 @@
 - 驗證碼使用單一輸入框：`type="text" inputmode="numeric" autocomplete="one-time-code"`，不拆成 6 格
 - iOS 17 起可從「郵件」App 自動帶入驗證碼，需實機確認在主畫面模式下是否有效
 
-### 7.4 推播（M2）
+### 7.4 推播
 
 - iOS 只有加入主畫面後才能收推播
-- 只在使用者主動操作時詢問權限（例：報名成功後的「活動前提醒我」），不在第一次開啟時詢問
-- 推播失敗或未授權時，改寄 email
+- 只在使用者主動操作時詢問權限：已報名的活動頁有「活動異動時通知我」，不在第一次開啟時詢問
+- M1 只通知活動的時間、地點變更與取消；只改標題、說明、名額不通知
+- 登出時取消這台裝置的訂閱，換人登入不會收到前一位的通知
+- 推播失敗或未授權時，改寄 email（M2）
 
 ### 7.5 畫面
 
@@ -357,14 +359,14 @@
 
 ```
  iPhone (PWA) ---HTTPS---> server (Spring Boot) ---> core (pure Java) ---> Storage
-   - pages                   - web (Thymeleaf)                             PostgreSQL
-   - ticket.js (rolling QR)  - api (JSON for scanner)                      (CSV import/export)
-   - scanner.js              - security
-   - sw.js (M2)              - mail ---------------> Email provider
-                             - push (M2) ----------> Web Push service (Apple / Google)
+ web (React SPA)             - api (JSON)                                  PostgreSQL
+   - routes (pages)          - security                                    (CSV import/export)
+   - ticket (rolling QR)     - mail ---------------> Email provider
+   - scanner                 - push ---------------> Web Push service (Apple / Google)
+   - sw.js (push)
 ```
 
-- 頁面由伺服器產生（Thymeleaf），只有報到碼、掃描、推播三個地方需要前端 JavaScript
+- 前後端分離：`web/` 是靜態的 React SPA，只透過 `/api` 的 JSON 跟 `server` 溝通（合約見 `docs/api.md`）；正式環境放在同一個網域，不需要 CORS
 - `core` 不相依 Spring，所有外部功能透過介面呼叫
 
 ### 8.2 模組與目錄
@@ -378,19 +380,22 @@ koikoi/
 │   ├── checkin/       Ticket、RollingCode、CheckInMethod、RollingQrCheckIn、ManualCheckIn
 │   ├── profile/       Semester、ParticipationSummary
 │   ├── auth/          OtpStore、IdentityResolver、MailSender
+│   ├── notify/        Notification、NotificationChannel
 │   ├── audit/         AuditLog
 │   ├── repository/    Repository、TransactionRunner（介面）
 │   ├── csv/           CsvImporter、CsvExporter 與各實作
 │   ├── service/
 │   └── exception/
 ├── server/src/main/java/koikoi/server/
-│   ├── web/  api/  security/  mail/  config/
+│   ├── api/  security/  mail/  config/
 │   ├── persistence/   JdbcRepository 與各實作、SpringTransactionRunner
 │   └── resources/
 │       ├── db/migration/   Flyway 資料庫結構
 │       ├── db/seed/        示範資料（只在開發模式載入）
-│       ├── templates/
-│       └── static/    ticket.js、scanner.js、manifest.webmanifest、圖示
+├── web/                React SPA（Vite）
+│   ├── src/routes/     各頁面（探索、登入、我的活動、報到碼、管理、掃描、管理員）
+│   ├── src/api.ts      呼叫 /api 與型別
+│   └── public/         manifest.webmanifest、圖示、sw.js
 ├── compose.yaml       開發用 PostgreSQL
 └── .env.example
 ```
@@ -402,13 +407,13 @@ koikoi/
 | 語言 | Java 25（LTS） | 目前最新 LTS |
 | 建置 | Gradle 多模組 | 分開 `core` 與 `server` |
 | 框架 | Spring Boot 4.2 | 4.0 的支援期到 2026-12-31 為止 |
-| 頁面 | Thymeleaf + 少量原生 JavaScript | 不需要前端框架；跨頁轉場用瀏覽器原生功能 |
+| 頁面 | React 19 + Vite + React Router（SPA） | 前後端分離；輸出靜態檔，適合 PWA；不需要另外跑 Node 伺服器（所以不用 Next.js）；跨頁轉場用 View Transitions |
 | 安全 | Spring Security（session、CSRF） | |
 | 資料庫 | PostgreSQL（最新主要版本）；Flyway 管理結構；Spring `JdbcClient` 存取；Spring Session JDBC 保存登入狀態 | 正式專案需要交易、約束與備份；SQL 寫明，不用 ORM |
 | CSV | Apache Commons CSV 搭配 `BufferedReader` / `PrintWriter` | 只用於匯入匯出，處理逗號、換行、引號跳脫 |
 | 開發環境 | Docker Compose；Spring Boot 啟動時自動帶起 PostgreSQL | 一個指令就能跑 |
 | 寄信 | Spring Boot Mail；M2 改用交易型寄信服務（設定 SPF / DKIM） | 個人 Gmail 每日寄送量有限，且容易被當成垃圾信 |
-| 推播 | 仍在維護的 Java Web Push（VAPID）函式庫，M2 開始前評估 | |
+| 推播 | `com.interaso:webpush`（VAPID、aes128gcm），只依賴 kotlin-stdlib，加密用 JDK 內建 | `nl.martijndwars:web-push` 還綁著 2021 年的 BouncyCastle 1.70 |
 | QR code | 現成的 JavaScript 產生與解碼函式庫 | Safari 沒有 `BarcodeDetector` |
 | 測試 | JUnit；`core` 時間相關邏輯注入 `java.time.Clock`；資料庫測試用 Testcontainers | |
 
@@ -674,14 +679,14 @@ classDiagram
 
     class NotificationChannel {
         <<interface>>
-        +send(User u, Notification n) boolean
+        +send(List~User~ recipients, Notification n)
     }
     NotificationChannel <|.. WebPushChannel
     NotificationChannel <|.. EmailChannel
 ```
 
 - `Repository`、`TransactionRunner`、`CsvImporter`、`CsvExporter` 在 `core`；`JdbcRepository` 系列與 `SpringTransactionRunner` 在 `server`
-- `NotificationChannel` 及其實作屬於 M2
+- `NotificationChannel` 非同步送出、不丟例外，活動在交易 commit 後才通知；`WebPushChannel` 屬於 M1，`EmailChannel` 屬於 M2
 
 ### 11.3 OOP 重點
 
@@ -755,21 +760,18 @@ KoiKoiException                    訊息為可直接顯示的中文
 | `/me/ticket` | 我的報到碼 | 學生 |
 | `/me/profile` | 個人檔案 | 登入者 |
 | `/manage` | 我負責的單位與活動 | 主辦者、管理員 |
-| `/manage/events/new`、`/manage/events/{id}` | 建立、編輯活動 | 主辦者、管理員 |
-| `/manage/events/{id}/guests` | 名單、手動報到、匯出 | 主辦者、管理員 |
+| `/manage/events/new`、`/manage/events/{id}/edit` | 建立、編輯活動 | 主辦者、管理員 |
+| `/manage/events/{id}` | 名單、手動報到、匯出 | 主辦者、管理員 |
 | `/manage/events/{id}/scan` | 掃描報到 | 主辦者、管理員 |
-| `/admin/units`、`/admin/units/{id}/members` | 單位與主辦者指派 | 管理員 |
+| `/admin/units`、`/admin/units/{id}` | 單位與主辦者指派 | 管理員 |
 
-### 12.3 JSON API（給前端 JavaScript）
+### 12.3 JSON API
+
+M1 的完整合約（請求、回應、錯誤格式）在 `docs/api.md`。M2 再加：
 
 | 方法 | 路徑 | 用途 |
 |---|---|---|
-| GET | `/api/ticket/code` | 取得目前的報到碼（M1） |
 | POST | `/api/tickets` | 綁定裝置並上傳公鑰（M2） |
-| POST | `/api/events/{id}/check-ins` | 掃描報到 |
-| DELETE | `/api/events/{id}/check-ins/{userId}` | 撤銷報到 |
-| GET | `/api/events/{id}/check-ins/count` | 報到人數 |
-| POST | `/api/push-subscriptions` | 註冊推播（M2） |
 
 ---
 
