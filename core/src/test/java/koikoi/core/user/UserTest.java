@@ -1,0 +1,76 @@
+package koikoi.core.user;
+
+import static koikoi.core.support.Fixtures.admin;
+import static koikoi.core.support.Fixtures.organizerOf;
+import static koikoi.core.support.Fixtures.staff;
+import static koikoi.core.support.Fixtures.student;
+import static koikoi.core.user.MenuItem.EXPLORE;
+import static koikoi.core.user.MenuItem.MANAGE;
+import static koikoi.core.user.MenuItem.MY_EVENTS;
+import static koikoi.core.user.MenuItem.PROFILE;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertThrows;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+
+import java.util.List;
+
+import org.junit.jupiter.api.Test;
+
+import koikoi.core.exception.PermissionDeniedException;
+import koikoi.core.exception.ValidationException;
+import koikoi.core.support.Fixtures;
+import koikoi.core.unit.Unit;
+
+class UserTest {
+    final Unit club = Fixtures.unit("D1", "吉他社");
+    final Unit other = Fixtures.unit("D2", "熱舞社");
+
+    @Test
+    void menuForPlainStudent() {
+        assertEquals(List.of(EXPLORE, MY_EVENTS, PROFILE), student("U1", "B11234567").getMenu());
+    }
+
+    @Test
+    void menuForStaffWithoutRoles() {
+        assertEquals(List.of(EXPLORE, PROFILE), staff("U2", "office").getMenu());
+    }
+
+    @Test
+    void menuForStudentOrganizer() {
+        assertEquals(List.of(EXPLORE, MY_EVENTS, MANAGE, PROFILE),
+                organizerOf(student("U1", "B11234567"), club).getMenu());
+    }
+
+    @Test
+    void menuForAdminStaff() {
+        assertEquals(List.of(EXPLORE, MANAGE, PROFILE), admin(staff("U2", "office")).getMenu());
+    }
+
+    @Test
+    void organizerLimitedToOwnUnitAndUnitScopedActions() {
+        User user = organizerOf(staff("U2", "office"), club);
+        assertTrue(user.can(Action.EDIT_EVENT, club));
+        assertTrue(user.can(Action.CHECK_IN, club));
+        assertTrue(user.can(Action.VIEW_GUESTS, club));
+        assertFalse(user.can(Action.CHECK_IN, other));
+        assertFalse(user.can(Action.MANAGE_UNITS, null));
+        assertFalse(user.isAdmin());
+        assertThrows(PermissionDeniedException.class, () -> user.require(Action.EDIT_EVENT, other));
+    }
+
+    @Test
+    void adminMayDoAnything() {
+        User user = admin(staff("U2", "office"));
+        assertTrue(user.can(Action.MANAGE_UNITS, null));
+        assertTrue(user.can(Action.CHECK_IN, other));
+    }
+
+    @Test
+    void renameValidatesLength() {
+        User user = student("U1", "B11234567");
+        assertThrows(ValidationException.class, () -> user.rename("名".repeat(31)));
+        user.rename(" " + "名".repeat(30) + " ");
+        assertEquals("名".repeat(30), user.getName());
+    }
+}

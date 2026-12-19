@@ -1,0 +1,10 @@
+# 開發用 PostgreSQL；./gradlew :server:bootRun 會自動啟動
+services:
+  postgres:
+    image: postgres:19-alpine
+    environment:
+      POSTGRES_DB: koikoi
+      POSTGRES_USER: koikoi
+      POSTGRES_PASSWORD: koikoi
+    ports:
+      - "5432"
