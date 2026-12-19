@@ -4,6 +4,7 @@ import { encode } from "uqr";
 import { api, ApiError, load, type EventSummary, type Profile } from "../api";
 import { EventList, Icon, day, time, useMe } from "../ui";
 import { unsubscribe } from "../push";
+import { standalone } from "./install";
 
 type MyEvent = { event: EventSummary; checkedInAt: string | null };
 
@@ -160,6 +161,7 @@ export function ProfilePage() {
       <div className="row actions">
         {p.totalCount > 0 && <a className="btn btn--line" href="/api/me/participation.csv" download>下載參與紀錄</a>}
         {me.admin && <Link className="btn btn--line" to="/admin/units">單位管理</Link>}
+        {!standalone() && <Link className="btn btn--line" to="/install">加入主畫面</Link>}
         <Form method="post"><button className="btn btn--quiet">登出</button></Form>
       </div>
     </>

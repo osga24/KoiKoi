@@ -11,6 +11,7 @@ import * as me from "./routes/me";
 import * as manage from "./routes/manage";
 import * as scan from "./routes/scan";
 import * as admin from "./routes/admin";
+import * as install from "./routes/install";
 
 const GUEST_MENU = [{ key: "EXPLORE", label: "探索", path: "/" }, { key: "LOGIN", label: "登入", path: "/login" }] as const;
 const TAB_ICONS = { EXPLORE: "explore", MY_EVENTS: "ticket", MANAGE: "manage", PROFILE: "profile", LOGIN: "profile" } as const;
@@ -96,6 +97,7 @@ const router = createBrowserRouter([
               { path: "login", action: auth.loginAction, element: <auth.Login /> },
               { path: "login/verify", action: auth.verifyAction, element: <auth.Verify /> },
               { path: "welcome", loader: auth.welcomeLoader, action: auth.welcomeAction, element: <auth.Welcome /> },
+              { path: "install", element: <install.Install /> },
               {
                 loader: ({ request }) => requireUser(request),
                 children: [

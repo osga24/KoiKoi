@@ -1,5 +1,7 @@
 import { useEffect, useState } from "react";
+import { Link } from "react-router";
 import { api, ApiError } from "./api";
+import { standalone } from "./routes/install";
 
 type Ready = { reg: ServiceWorkerRegistration; key: string };
 
@@ -8,7 +10,7 @@ const b64url = (buf: ArrayBuffer) =>
 
 const save = (sub: PushSubscription) => api("/api/push-subscriptions", { method: "POST", body: sub.toJSON() });
 
-/** iOS 只有加入主畫面後才有 PushManager；不支援或已拒絕時不顯示。 */
+/** iOS 只有加入主畫面後才有 PushManager，還沒加入時改帶去教學頁；已拒絕時不顯示。 */
 export function NotifyButton() {
   const [ready, setReady] = useState<Ready>();
   const [state, setState] = useState<"hidden" | "off" | "on">("hidden");
@@ -47,6 +49,7 @@ export function NotifyButton() {
     }
   }
 
+  if (!("PushManager" in window) && !standalone()) return <Link className="btn btn--quiet" to="/install">加入主畫面才收得到通知</Link>;
   if (state === "on") return <p className="state" role="status">已開啟通知</p>;
   if (state === "hidden") return null;
   return (
