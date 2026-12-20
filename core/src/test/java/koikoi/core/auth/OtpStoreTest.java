@@ -20,14 +20,20 @@ class OtpStoreTest {
     final MutableClock clock = new MutableClock(Fixtures.T0);
     final OtpStore otp = new OtpStore(clock);
 
-    /** 一定和 {@code code} 不同的 6 位數。 */
+    /** 一定和 {@code code} 不同的 6 碼（字元集沒有 0）。 */
     static String wrong(String code) {
-        return code.equals("000000") ? "000001" : "000000";
+        return "000000";
     }
 
     @Test
-    void issuesSixDigits() {
-        assertTrue(otp.issue(EMAIL).matches("\\d{6}"));
+    void issuesSixAlphanumerics() {
+        assertTrue(otp.issue(EMAIL).matches("[2-9A-HJKMNP-Z]{6}"));
+    }
+
+    @Test
+    void caseInsensitive() {
+        String code = otp.issue(EMAIL);
+        assertDoesNotThrow(() -> otp.verify(EMAIL, code.toLowerCase()));
     }
 
     @Test
@@ -45,16 +51,16 @@ class OtpStoreTest {
     }
 
     @Test
-    void expiresAfterTenMinutes() {
+    void expiresAfterFiveMinutes() {
         String code = otp.issue(EMAIL);
-        clock.advance(Duration.ofMinutes(10));
+        clock.advance(Duration.ofMinutes(5));
         assertThrows(InvalidOtpException.class, () -> otp.verify(EMAIL, code));
     }
 
     @Test
     void validJustBeforeExpiry() {
         String code = otp.issue(EMAIL);
-        clock.advance(Duration.ofMinutes(10).minusSeconds(1));
+        clock.advance(Duration.ofMinutes(5).minusSeconds(1));
         assertDoesNotThrow(() -> otp.verify(EMAIL, code));
     }
 

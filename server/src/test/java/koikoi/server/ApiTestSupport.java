@@ -34,7 +34,7 @@ import koikoi.server.persistence.TestDatabase;
 @AutoConfigureMockMvc
 @Import({TestDatabase.class, ApiTestSupport.TestBeans.class})
 abstract class ApiTestSupport {
-    private static final Pattern CODE = Pattern.compile("\\d{6}");
+    private static final Pattern CODE = Pattern.compile("[0-9A-Z]{6}");
 
     @Autowired
     MockMvc mvc;
@@ -92,8 +92,8 @@ abstract class ApiTestSupport {
         final Map<String, String> codes = new ConcurrentHashMap<>();
 
         @Override
-        public void send(String to, String subject, String body) {
-            Matcher m = CODE.matcher(body);
+        public void send(String to, String subject, String text, String html) {
+            Matcher m = CODE.matcher(text);
             if (m.find()) {
                 codes.put(to, m.group());
             }

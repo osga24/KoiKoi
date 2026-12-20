@@ -8,6 +8,8 @@ import java.time.format.DateTimeFormatter;
 import java.util.Comparator;
 import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.ConcurrentHashMap;
 import java.util.stream.Stream;
 
 import koikoi.core.audit.AuditLog;
@@ -20,6 +22,7 @@ import koikoi.core.event.EventView;
 import koikoi.core.event.Registration;
 import koikoi.core.exception.NotFoundException;
 import koikoi.core.exception.PermissionDeniedException;
+import koikoi.core.exception.RegistrationException;
 import koikoi.core.exception.ValidationException;
 import koikoi.core.notify.Notification;
 import koikoi.core.notify.NotificationChannel;
@@ -36,6 +39,8 @@ import koikoi.core.user.User;
 /** 活動瀏覽、管理與報名。 */
 public class EventService {
     private static final DateTimeFormatter WHEN = DateTimeFormatter.ofPattern("M/d HH:mm");
+    /** 邀請碼最短 4 字，不限次數就能暴力猜；學生帳號要學校信箱，每人每場 10 次夠擋。 */
+    static final int MAX_WRONG_INVITES = 10;
 
     private final EventRepository events;
     private final UnitRepository units;
@@ -44,6 +49,8 @@ public class EventService {
     private final AuditLog audit;
     private final NotificationChannel notifications;
     private final Clock clock;
+    // shortcut: 猜錯次數只記在記憶體，重開伺服器歸零；要跨重開或多台伺服器時改存資料庫
+    private final Map<String, Integer> wrongInvites = new ConcurrentHashMap<>();
 
     public EventService(EventRepository events, UnitRepository units, RegistrationRepository registrations,
             TransactionRunner tx, AuditLog audit, NotificationChannel notifications, Clock clock) {
@@ -154,8 +161,7 @@ public class EventService {
         }
         return tx.inTransaction(() -> {
             Event event = lock(eventId);
-            // shortcut: 猜錯邀請碼沒有次數限制；有人暴力猜時再加上限
-            event.requireInvite(inviteCode);
+            requireInvite(student, event, inviteCode);
             Registration registration = student.registerEvent(event, now());
             registrations.save(registration);
             return registration;
@@ -205,6 +211,21 @@ public class EventService {
     public ParticipationSummary publicParticipation(User user) {
         return ParticipationSummary.of(
                 registrationsOf(user).stream().filter(r -> !r.getEvent().isInviteOnly()).toList(), now());
+    }
+
+    private void requireInvite(Student student, Event event, String code) {
+        String key = student.getId() + ":" + event.getId();
+        if (wrongInvites.getOrDefault(key, 0) >= MAX_WRONG_INVITES) {
+            throw new RegistrationException("邀請碼錯誤次數過多，請向主辦者確認");
+        }
+        try {
+            event.requireInvite(code);
+        } catch (RegistrationException e) {
+            if (code != null && !code.isBlank()) {
+                wrongInvites.merge(key, 1, Integer::sum);
+            }
+            throw e;
+        }
     }
 
     private List<Registration> registrationsOf(User user) {

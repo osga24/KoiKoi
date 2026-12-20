@@ -68,6 +68,8 @@ class AuthServiceTest {
         String normalized = auth.requestCode("B11234567@YunTech.edu.tw");
         assertEquals("b11234567@" + DOMAIN, normalized);
         assertEquals(normalized, mail.sent.getLast().to());
+        String html = mail.sent.getLast().html();
+        assertTrue(html.contains(">" + mail.lastCode() + "</div>") && !html.contains("{{"));
 
         User user = auth.verifyCode(normalized, mail.lastCode());
 

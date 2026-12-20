@@ -10,6 +10,7 @@ import java.time.Instant;
 import java.util.ArrayDeque;
 import java.util.Deque;
 import java.util.HashMap;
+import java.util.Locale;
 import java.util.Map;
 
 import koikoi.core.exception.InvalidOtpException;
@@ -20,10 +21,12 @@ import koikoi.core.exception.OtpRateLimitException;
  * shortcut: 已驗證的信箱不會從記憶體移除（保留寄送紀錄做頻率限制），使用者數量以學校規模為上限。
  */
 public class OtpStore {
-    static final Duration TTL = Duration.ofMinutes(10);
+    static final Duration TTL = Duration.ofMinutes(5);
     static final Duration COOLDOWN = Duration.ofSeconds(60);
     static final int MAX_ATTEMPTS = 5;
     static final int HOURLY_LIMIT = 5;
+    /** 去掉容易看錯的 0/O、1/I/L，31^6 約 8.9 億種組合。 */
+    static final String ALPHABET = "23456789ABCDEFGHJKMNPQRSTUVWXYZ";
 
     private final Clock clock;
     private final SecureRandom random = new SecureRandom();
@@ -33,7 +36,7 @@ public class OtpStore {
         this.clock = clock;
     }
 
-    /** 產生新的 6 位數驗證碼，舊碼立即失效。超過寄送頻率時丟出 {@link OtpRateLimitException}。 */
+    /** 產生新的 6 碼英數驗證碼，舊碼立即失效。超過寄送頻率時丟出 {@link OtpRateLimitException}。 */
     public synchronized String issue(String email) {
         Instant now = clock.instant();
         Entry entry = entries.computeIfAbsent(email, k -> new Entry());
@@ -45,7 +48,11 @@ public class OtpStore {
         if (entry.sent.size() >= HOURLY_LIMIT) {
             throw new OtpRateLimitException("寄送次數過多，請一小時後再試");
         }
-        String code = "%06d".formatted(random.nextInt(1_000_000));
+        StringBuilder sb = new StringBuilder(6);
+        for (int i = 0; i < 6; i++) {
+            sb.append(ALPHABET.charAt(random.nextInt(ALPHABET.length())));
+        }
+        String code = sb.toString();
         entry.hash = hash(email, code);
         entry.expiresAt = now.plus(TTL);
         entry.attempts = 0;
@@ -53,13 +60,13 @@ public class OtpStore {
         return code;
     }
 
-    /** 驗證成功後驗證碼即失效；錯誤 5 次後也失效。 */
+    /** 不分大小寫。驗證成功後驗證碼即失效；錯誤 5 次後也失效。 */
     public synchronized void verify(String email, String code) {
         Entry entry = entries.get(email);
         if (entry == null || entry.hash == null || !clock.instant().isBefore(entry.expiresAt)) {
             throw new InvalidOtpException();
         }
-        if (code == null || !MessageDigest.isEqual(entry.hash, hash(email, code.strip()))) {
+        if (code == null || !MessageDigest.isEqual(entry.hash, hash(email, code.strip().toUpperCase(Locale.ROOT)))) {
             if (++entry.attempts >= MAX_ATTEMPTS) {
                 entry.hash = null;
                 throw new InvalidOtpException("錯誤次數過多，請重新寄送驗證碼");

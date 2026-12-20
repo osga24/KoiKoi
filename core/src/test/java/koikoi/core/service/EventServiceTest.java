@@ -306,6 +306,24 @@ class EventServiceTest {
     }
 
     @Test
+    void tooManyWrongInviteCodesLocksTheStudentOut() {
+        Event hidden = privateEvent();
+        for (int i = 0; i < EventService.MAX_WRONG_INVITES; i++) {
+            assertThrows(RegistrationException.class, () -> service.register(alice, hidden.getId(), "WRONG1"));
+        }
+        RegistrationException locked = assertThrows(RegistrationException.class,
+                () -> service.register(alice, hidden.getId(), "CPR2026"));
+        assertEquals("邀請碼錯誤次數過多，請向主辦者確認", locked.getMessage());
+
+        // 次數分開算；沒填不算猜錯
+        assertThrows(RegistrationException.class, () -> service.register(bob, hidden.getId(), " "));
+        for (int i = 1; i < EventService.MAX_WRONG_INVITES; i++) {
+            assertThrows(RegistrationException.class, () -> service.register(bob, hidden.getId(), "WRONG1"));
+        }
+        assertTrue(service.register(bob, hidden.getId(), "CPR2026").isActive());
+    }
+
+    @Test
     void publicParticipationLeavesOutPrivateEvents() {
         Event hidden = privateEvent();
         for (Event e : List.of(event, hidden)) {

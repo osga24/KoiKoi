@@ -85,7 +85,7 @@ public class JdbcEventRepository extends JdbcRepository<String, Event> implement
 
     @Override
     public String nextId() {
-        return jdbc.sql("SELECT 'E' || nextval('event_id_seq')").query(String.class).single();
+        return randomId('E');
     }
 
     @Override

@@ -58,7 +58,6 @@ class DemoDataTest {
 
         new ResourceDatabasePopulator(new ClassPathResource("db/seed/R__demo_data.sql")).execute(dataSource);
         assertThat(counts()).isEqualTo(before);
-        assertThat(users.nextId()).doesNotStartWith("U0");
     }
 
     @Test

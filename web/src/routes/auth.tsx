@@ -67,9 +67,10 @@ export function Verify() {
         <Alert data={data} />
         {data && "resent" in data && <p className="state" role="status">已重新寄出</p>}
         <div className="field">
-          <label htmlFor="code">6 位數驗證碼</label>
-          <input id="code" name="code" className="otp" type="text" inputMode="numeric" autoComplete="one-time-code"
-            pattern="\d{6}" maxLength={6} required autoFocus />
+          <label htmlFor="code">6 碼驗證碼</label>
+          <input id="code" name="code" className="otp" type="text" autoComplete="one-time-code"
+            autoCapitalize="characters" autoCorrect="off" spellCheck={false}
+            pattern="[0-9A-Za-z]{6}" maxLength={6} required autoFocus />
         </div>
         <Submit name="intent" value="verify">登入</Submit>
         <div className="row">

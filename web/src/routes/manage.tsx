@@ -256,6 +256,17 @@ export function EventForm() {
               <input id="creditHours" name="creditHours" type="number" inputMode="decimal" min={0} max={24} step={0.5} defaultValue={e?.creditHours ?? ""} />
             </div>
           </div>
+          <label className="check">
+            <input type="checkbox" checked={invite} onChange={(ev) => setInvite(ev.currentTarget.checked)} />
+            私人活動
+          </label>
+          {invite && (
+            <div className="field">
+              <label htmlFor="inviteCode">邀請碼</label>
+              <input id="inviteCode" name="inviteCode" required minLength={4} maxLength={20} defaultValue={code}
+                autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+            </div>
+          )}
           <div className="field">
             <div className="field-head">
               <label htmlFor="description">說明</label>
@@ -273,17 +284,6 @@ export function EventForm() {
               </div>
             )}
           </div>
-          <label className="check">
-            <input type="checkbox" checked={invite} onChange={(ev) => setInvite(ev.currentTarget.checked)} />
-            私人活動
-          </label>
-          {invite && (
-            <div className="field">
-              <label htmlFor="inviteCode">邀請碼</label>
-              <input id="inviteCode" name="inviteCode" required minLength={4} maxLength={20} defaultValue={code}
-                autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
-            </div>
-          )}
           <Assist unit={unit} e={e} enabled={ai} />
           <div className="row">
             <Submit name="intent" value="save">{e ? "儲存" : "建立活動"}</Submit>
@@ -353,6 +353,17 @@ function useTask(fallback: string) {
 }
 
 const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement;
+
+// 經過原生 setter 再發 input 事件，受控的欄位（開始時間）才會跟著更新
+function put(el: HTMLInputElement, value: string) {
+  Object.getOwnPropertyDescriptor(Object.getPrototypeOf(el), "value")!.set!.call(el, value);
+  el.dispatchEvent(new Event("input", { bubbles: true }));
+}
+
+type Draft = {
+  title: string; description: string; category: string | null; location: string | null;
+  startTime: string | null; endTime: string | null; capacity: number | null; creditHours: number | null;
+};
 
 // 裁切對話框用到才載入
 const Crop = lazy(() => import("../crop"));
@@ -470,7 +481,7 @@ function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; en
   const unitId = unit.id;
   const [imageId, setImageId] = useState(e?.imageId ?? null);
   const [bannerId, setBannerId] = useState(e?.bannerId ?? null);
-  const [before, setBefore] = useState<{ title: string; description: string } | null>(null);
+  const [before, setBefore] = useState<[string, string][] | null>(null);
   const [used, setUsed] = useState(false);
   const [said, setSaid] = useState("");
   // VoiceOver 不會重念和上一次一樣的訊息
@@ -480,28 +491,41 @@ function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; en
   const draft = <T,>(form: HTMLFormElement, kind: string) =>
     api<T>(`/api/manage/ai/${kind}`, { method: "POST", body: { ...input(new FormData(form)), unitId } });
 
-  function writeText(ev: MouseEvent<HTMLButtonElement>) {
+  // 依說明補齊：只填空著的欄位，說明換成 AI 寫的；還沒有圖示就接著產生
+  function fill(ev: MouseEvent<HTMLButtonElement>) {
     const form = ev.currentTarget.form!;
-    const [title, description] = [field(form, "title"), field(form, "description")];
     write.run(async () => {
-      const d = await draft<{ title: string; description: string }>(form, "description");
-      setBefore({ title: title.value, description: description.value });
-      title.value = d.title;
-      description.value = d.description;
+      const d = await draft<Draft>(form, "description");
+      const old: [string, string][] = [];
+      const set = (name: string, value: unknown, empty = (v: string): boolean => v === "") => {
+        const el = field(form, name);
+        if (value == null || value === "" || !empty(el.value)) return;
+        old.push([name, el.value]);
+        put(el, String(value));
+      };
+      set("title", d.title);
+      set("category", d.category, (v) => v === "OTHER");
+      set("location", d.location);
+      // 先填結束再填開始：開始時間改了會帶動結束時間，順序反過來結束時間就填不進去
+      set("endTime", d.endTime?.slice(0, 16));
+      set("startTime", d.startTime?.slice(0, 16));
+      set("capacity", d.capacity);
+      set("creditHours", d.creditHours);
+      set("description", d.description, () => true);
+      setBefore(old);
       setUsed(true);
-      say("已填入 AI 撰寫的說明");
+      say("已填入 AI 整理的內容");
+      if (!imageId) drawImage(form);
     });
   }
 
   function restore(ev: MouseEvent<HTMLButtonElement>) {
     const form = ev.currentTarget.form!;
-    field(form, "title").value = before!.title;
-    field(form, "description").value = before!.description;
+    for (const [name, value] of before!.toReversed()) put(field(form, name), value);
     setBefore(null);
   }
 
-  function drawImage(ev: MouseEvent<HTMLButtonElement>) {
-    const form = ev.currentTarget.form!;
+  function drawImage(form: HTMLFormElement) {
     draw.run(async () => {
       setImageId((await draft<{ imageId: string }>(form, "image")).imageId);
       setUsed(true);
@@ -513,10 +537,10 @@ function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; en
     <>
       {enabled && (
         <div className="row">
-          <button type="button" className="btn btn--line" onClick={writeText} disabled={write.busy} aria-busy={write.busy}>
-            {write.busy ? "撰寫中…" : "AI 撰寫說明"}
+          <button type="button" className="btn btn--line" onClick={fill} disabled={write.busy} aria-busy={write.busy}>
+            {write.busy ? "整理中…" : "AI 依說明補齊"}
           </button>
-          {before && <button type="button" className="btn btn--quiet" onClick={restore}>還原說明</button>}
+          {before && <button type="button" className="btn btn--quiet" onClick={restore}>還原</button>}
         </div>
       )}
       {write.error && <p className="alert" role="alert">{write.error}</p>}
@@ -524,7 +548,7 @@ function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; en
       <CoverStyle unit={unit} e={e} imageId={imageId} hidden={!!bannerId} />
       <Picture name="imageId" unitId={unitId} id={imageId} setId={setImageId} say={say}>
         {enabled && (
-          <button type="button" className="btn btn--line" onClick={drawImage} disabled={draw.busy} aria-busy={draw.busy}>
+          <button type="button" className="btn btn--line" onClick={(ev) => drawImage(ev.currentTarget.form!)} disabled={draw.busy} aria-busy={draw.busy}>
             {draw.busy ? "產生中…" : imageId ? "重新產生" : "AI 產生"}
           </button>
         )}

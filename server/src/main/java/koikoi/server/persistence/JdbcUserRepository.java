@@ -69,6 +69,6 @@ public class JdbcUserRepository extends JdbcRepository<String, User> implements 
 
     @Override
     public String nextId() {
-        return jdbc.sql("SELECT 'U' || nextval('user_id_seq')").query(String.class).single();
+        return randomId('U');
     }
 }

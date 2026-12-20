@@ -87,8 +87,9 @@ class JdbcRepositoryTest {
     @Test
     void userSaveAndFind() {
         String id = users.nextId();
-        assertThat(id).matches("U\\d+");
+        assertThat(id).matches("U[0-9A-HJKMNP-TV-Z]{16}");
         assertThat(users.nextId()).isNotEqualTo(id);
+        assertThat(events.nextId()).matches("E[0-9A-HJKMNP-TV-Z]{16}");
 
         users.save(new Student(id, id.toLowerCase() + "@test.tw", "S" + id, null, null, NOW));
         User loaded = users.findByEmail(id.toLowerCase() + "@test.tw").orElseThrow();

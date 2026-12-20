@@ -275,7 +275,7 @@ AI 只回傳草稿，不會存檔；主辦者確認後再用上面的建立/編�
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
 | GET | `/api/manage/ai` | | `{ enabled: boolean }`：伺服器有設定 Gemini 金鑰；false 時不顯示 AI 按鈕 |
-| POST | `/api/manage/ai/description` | `EventInput & { unitId }` | `{ title, description }`：有填標題時原樣傳回；沒填時由 AI 提出（50 字內）。說明 2000 字內 |
+| POST | `/api/manage/ai/description` | `EventInput & { unitId }`，`description` 放主辦者的筆記 | `{ title, description, category, location, startTime, endTime, capacity, creditHours }`：從筆記整理出的欄位，筆記沒寫、看不懂或不合規則（時數不是 0.5 的倍數等）的欄位是 null。有填標題時原樣傳回；沒填時由 AI 提出（50 字內）。說明 2000 字內。前端只填空著的欄位 |
 | POST | `/api/manage/ai/image` | `EventInput & { unitId }` | `{ imageId }`：正方形圖片（JPEG 或 PNG），和上傳的圖片共用每天的上限 |
 
 - 422 的情況：
@@ -283,7 +283,9 @@ AI 只回傳草稿，不會存檔；主辦者確認後再用上面的建立/編�
   - 圖片每天的上限，同上面的「活動圖片」
 - 503 的情況：
   - 伺服器沒有設定金鑰：「AI 功能尚未啟用」
-  - Gemini 回應錯誤或逾時：「AI 服務暫時無法使用，請稍後再試」
+  - Gemini 回應錯誤或逾時：「AI 服務暫時無法使用，請稍後再試」（Gemini 忙碌回 503 時伺服器會先自動重試兩次）
+  - Gemini 額度用完（429）：「AI 使用量已達上限，請稍後再試」
+- 主辦者填的內容放在每次隨機產生的標籤裡，並註明只是資料、不是指令；AI 寫的介紹裡，筆記沒有的網址會被拿掉
   - Gemini 沒有產生內容（例如被安全機制擋下）：「AI 沒有產生內容，請調整內容後再試」
 
 ## 管理員（ADM）

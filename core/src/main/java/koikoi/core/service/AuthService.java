@@ -1,9 +1,14 @@
 package koikoi.core.service;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Objects;
 import java.util.Optional;
 
 import koikoi.core.auth.Identity;
@@ -26,6 +31,8 @@ import koikoi.core.user.User;
 
 /** 學校信箱驗證碼登入、每次請求載入目前使用者與角色，以及個人檔案的編輯與公開頁。 */
 public class AuthService {
+    private static final String LOGIN_CODE_HTML = resource("login-code.html");
+
     private final UserRepository users;
     private final MemberRepository members;
     private final TransactionRunner tx;
@@ -52,7 +59,8 @@ public class AuthService {
         requireAllowed(identity);
         String code = otp.issue(identity.email());
         mail.send(identity.email(), "KoiKoi 登入驗證碼：" + code,
-                "你的驗證碼是 " + code + "，10 分鐘內有效。\n如果不是你本人操作，請忽略這封信。");
+                "你的驗證碼是 " + code + "，5 分鐘內有效。\n如果不是你本人操作，請忽略這封信。",
+                LOGIN_CODE_HTML.replace("{{code}}", code));
         return identity.email();
     }
 
@@ -95,6 +103,14 @@ public class AuthService {
     /** 依編號載入使用者與目前的角色；角色每次重新讀取，指派變動立即生效。 */
     public Optional<User> findUser(String userId) {
         return users.findById(userId).map(this::withRoles);
+    }
+
+    private static String resource(String name) {
+        try (InputStream in = Objects.requireNonNull(AuthService.class.getResourceAsStream(name), name)) {
+            return new String(in.readAllBytes(), StandardCharsets.UTF_8);
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
     }
 
     private User withRoles(User user) {

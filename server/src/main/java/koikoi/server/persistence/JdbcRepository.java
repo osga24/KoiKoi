@@ -1,5 +1,6 @@
 package koikoi.server.persistence;
 
+import java.security.SecureRandom;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.LocalDateTime;
@@ -21,6 +22,9 @@ import koikoi.core.repository.Repository;
 public abstract class JdbcRepository<K, T> implements Repository<K, T> {
     /** 資料庫存 timestamptz，core 以台北時間的 LocalDateTime 計算。 */
     static final ZoneId ZONE = ZoneId.of("Asia/Taipei");
+    /** Crockford base32：去掉容易看錯的 I、L、O、U。 */
+    private static final String ID_CHARS = "0123456789ABCDEFGHJKMNPQRSTVWXYZ";
+    private static final SecureRandom RANDOM = new SecureRandom();
 
     protected final JdbcClient jdbc;
 
@@ -74,6 +78,18 @@ public abstract class JdbcRepository<K, T> implements Repository<K, T> {
                 + String.join(", ", keys) + ") " + (updates.isEmpty() ? "DO NOTHING" : "DO UPDATE SET " + updates))
                 .params(params)
                 .update();
+    }
+
+    /**
+     * 前綴加 16 個隨機字元（80 bits），猜不到也看不出建立順序。不檢查撞號：
+     * 一百萬筆內撞到的機率約 4×10⁻¹³。
+     */
+    static String randomId(char prefix) {
+        StringBuilder id = new StringBuilder(17).append(prefix);
+        for (int i = 0; i < 16; i++) {
+            id.append(ID_CHARS.charAt(RANDOM.nextInt(ID_CHARS.length())));
+        }
+        return id.toString();
     }
 
     static LocalDateTime time(ResultSet rs, String column) throws SQLException {

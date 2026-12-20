@@ -29,6 +29,7 @@ import tools.jackson.databind.node.MissingNode;
 public class Gemini implements AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(Gemini.class);
     private static final String API_REVISION = "2026-05-20";
+    private static final Duration RETRY_DELAY = Duration.ofSeconds(1);
 
     private final KoikoiProperties.Ai ai;
     private final JsonMapper json;
@@ -87,16 +88,34 @@ public class Gemini implements AutoCloseable {
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body))
                 .build();
         HttpResponse<byte[]> response;
-        try {
-            response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
-        } catch (IOException e) {
-            log.warn("Gemini 連線失敗：{}", e.getClass().getSimpleName());
-            throw unavailable(e);
-        } catch (InterruptedException e) {
-            Thread.currentThread().interrupt();
-            throw unavailable(e);
+        JsonNode root;
+        // 503 是模型一時太忙（high demand），通常隔一兩秒就好，最多再試兩次
+        for (int attempt = 1;; attempt++) {
+            try {
+                response = http.send(request, HttpResponse.BodyHandlers.ofByteArray());
+            } catch (IOException e) {
+                log.warn("Gemini 連線失敗：{}", e.getClass().getSimpleName());
+                throw unavailable(e);
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw unavailable(e);
+            }
+            root = parse(response.body());
+            if (response.statusCode() != 503 || attempt == 3) {
+                break;
+            }
+            log.info("Gemini 忙碌，第 {} 次重試", attempt);
+            try {
+                Thread.sleep(RETRY_DELAY.multipliedBy(attempt));
+            } catch (InterruptedException e) {
+                Thread.currentThread().interrupt();
+                throw unavailable(e);
+            }
         }
-        JsonNode root = parse(response.body());
+        if (response.statusCode() == 429) {
+            log.warn("Gemini 額度用完：{}", truncate(root.path("error").path("message").asString("")));
+            throw new DeliveryException("AI 使用量已達上限，請稍後再試", null);
+        }
         if (response.statusCode() / 100 != 2) {
             log.warn("Gemini 回應 {}：{}", response.statusCode(),
                     truncate(root.path("error").path("message").asString("")));
