@@ -3,8 +3,10 @@ package koikoi.core.user;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.regex.Pattern;
 
 import koikoi.core.exception.PermissionDeniedException;
 import koikoi.core.exception.ValidationException;
@@ -15,6 +17,8 @@ import koikoi.core.unit.Unit;
  * 會變動的權限則放在 {@link Role}。
  */
 public abstract class User {
+    private static final Pattern HANDLE = Pattern.compile("[a-z][a-z0-9_]{2,19}");
+
     private final String id;
     private final String email;
     private String name;
@@ -23,6 +27,7 @@ public abstract class User {
     private String avatarId;
     private String bio = "";
     private boolean publicProfile;
+    private String handle;
     private final List<Role> roles = new CopyOnWriteArrayList<>();
 
     protected User(String id, String email, String name, LocalDateTime consentAt, LocalDateTime createdAt) {
@@ -87,15 +92,35 @@ public abstract class User {
         this.name = name.strip();
     }
 
-    /** 編輯個人檔案。公開時任何人都能用連結看到頭貼、姓名、自我介紹與參與紀錄。 */
-    public void editProfile(String name, String bio, boolean publicProfile) {
+    /**
+     * 編輯個人檔案。公開時任何人都能用連結看到頭貼、姓名、自我介紹與參與紀錄。
+     * 自訂 ID 是否已被別人使用由 {@link koikoi.core.service.AuthService} 檢查。
+     */
+    public void editProfile(String name, String bio, boolean publicProfile, String handle) {
         String b = bio == null ? "" : bio.strip();
         if (b.codePointCount(0, b.length()) > 150) {
             throw new ValidationException("自我介紹 150 字以內");
         }
+        String h = normalizeHandle(handle);
         rename(name);
         this.bio = b;
         this.publicProfile = publicProfile;
+        this.handle = h;
+    }
+
+    /**
+     * 自訂 ID：空白表示不設定（網址用隨機編號）。不分大小寫、一律存小寫；
+     * 隨機編號是大寫，所以兩者不會撞在一起。
+     */
+    public static String normalizeHandle(String handle) {
+        if (handle == null || handle.isBlank()) {
+            return null;
+        }
+        String h = handle.strip().toLowerCase(Locale.ROOT);
+        if (!HANDLE.matcher(h).matches()) {
+            throw new ValidationException("自訂 ID 要 3 到 20 字，英文字母開頭，只能用英文、數字和底線");
+        }
+        return h;
     }
 
     /** 換頭貼；null 表示移除。 */
@@ -104,10 +129,11 @@ public abstract class User {
     }
 
     /** 從資料庫載入個人檔案欄位（由資料層呼叫，不檢查）。 */
-    public void restoreProfile(String avatarId, String bio, boolean publicProfile) {
+    public void restoreProfile(String avatarId, String bio, boolean publicProfile, String handle) {
         this.avatarId = avatarId;
         this.bio = bio;
         this.publicProfile = publicProfile;
+        this.handle = handle;
     }
 
     /** 重新設定角色（載入或指派變動時由資料層呼叫）。 */
@@ -150,6 +176,10 @@ public abstract class User {
 
     public boolean isPublicProfile() {
         return publicProfile;
+    }
+
+    public String getHandle() {
+        return handle;
     }
 
     @Override

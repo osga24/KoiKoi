@@ -67,7 +67,7 @@ make dev
 | 路徑 | 服務 |
 |---|---|
 | `/api/` | Spring Boot（:8080） |
-| `/covers/`、`/events/<活動編號>` | 封面服務 `node web/cover.ts`（:8081） |
+| `/covers/`、`/events/<活動編號>`、`/users/<ID>` | 封面服務 `node web/cover.ts`（:8081） |
 | 其他 | `web/dist` 靜態檔，找不到時回 `index.html` |
 
 必須使用 HTTPS（相機與推播都需要）。資料庫、SMTP、推播金鑰與對外網址等設定見 [`.env.example`](.env.example)；設定 `KOIKOI_GEMINI_API_KEY` 後才會啟用 AI 草稿。

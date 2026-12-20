@@ -8,5 +8,8 @@ import koikoi.core.user.User;
 public interface UserRepository extends Repository<String, User> {
     Optional<User> findByEmail(String email);
 
+    /** 自訂 ID，要先轉成小寫。 */
+    Optional<User> findByHandle(String handle);
+
     String nextId();
 }

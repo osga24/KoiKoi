@@ -80,7 +80,7 @@ class JdbcRepositoryTest {
 
     @Test
     void flywayAppliesSchema() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("7");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("8");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -107,10 +107,11 @@ class JdbcRepositoryTest {
         assertThat(again.getBio()).isEmpty();
         assertThat(again.isPublicProfile()).isFalse();
 
-        again.editProfile("王小明", "吉他社", true);
+        again.editProfile("王小明", "吉他社", true, "ming_" + id.substring(1, 6).toLowerCase());
         users.save(again);
         assertThat(users.findById(id).orElseThrow()).returns("吉他社", User::getBio)
                 .returns(true, User::isPublicProfile).returns(null, User::getAvatarId);
+        assertThat(users.findByHandle(again.getHandle()).orElseThrow().getId()).isEqualTo(id);
 
         Staff staff = staff();
         assertThat(users.findById(staff.getId()).orElseThrow()).isInstanceOf(Staff.class);

@@ -43,17 +43,6 @@ export function Avatar({ name, avatarId, lazy }: { name: string | null; avatarId
   );
 }
 
-/** 日曆方塊：上面月份，下面日期。 */
-export function Cal({ at }: { at: string }) {
-  const d = date(at);
-  return (
-    <span className="cal" aria-hidden="true">
-      <span>{d.getMonth() + 1}月</span>
-      <b className="num">{d.getDate()}</b>
-    </span>
-  );
-}
-
 /** 依日期分組的時間軸；只合併相鄰的同一天，保留後端給的順序。 */
 /** 手機叫出系統分享選單，不支援的瀏覽器改成複製連結。 */
 export function ShareLink({ path, title }: { path: string; title: string }) {
@@ -253,6 +242,7 @@ const ICONS = {
   again: <><circle cx="12" cy="12" r="9" /><path d="M12 7.5v6M12 16.5v.5" /></>,
   no: <path d="M6 6l12 12M18 6L6 18" />,
   pin: <><path d="M12 21s-7-6-7-11.5a7 7 0 0 1 14 0C19 15 12 21 12 21z" /><circle cx="12" cy="9.5" r="2.5" /></>,
+  calendar: <><rect x="4" y="5" width="16" height="15" rx="2.5" /><path d="M4 10h16M8.5 3v4M15.5 3v4" /></>,
   explore: <><circle cx="12" cy="12" r="9" /><path d="M15.5 8.5l-2 5-5 2 2-5z" /></>,
   ticket: <path d="M4 8a2 2 0 0 1 2-2h12a2 2 0 0 1 2 2v1.5a2.5 2.5 0 0 0 0 5V16a2 2 0 0 1-2 2H6a2 2 0 0 1-2-2v-1.5a2.5 2.5 0 0 0 0-5zM14.5 6v2M14.5 11v2M14.5 16v2" />,
   manage: <><rect x="4" y="4" width="7" height="7" rx="1.5" /><rect x="13" y="4" width="7" height="7" rx="1.5" /><rect x="4" y="13" width="7" height="7" rx="1.5" /><rect x="13" y="13" width="7" height="7" rx="1.5" /></>,

@@ -152,11 +152,32 @@ class AuthServiceTest {
         assertThrows(NotFoundException.class, () -> auth.publicProfile(user.getId()));
         assertThrows(NotFoundException.class, () -> auth.publicProfile("U999"));
 
-        auth.updateProfile(user, "王小明", "嗨", true);
+        auth.updateProfile(user, "王小明", "嗨", true, null);
         auth.changeAvatar(user, "IMG1");
 
         User shown = auth.publicProfile(user.getId());
         assertEquals("嗨", shown.getBio());
         assertEquals("IMG1", shown.getAvatarId());
+    }
+
+    @Test
+    void handleIsUniqueAndFindsThePublicProfile() {
+        User ming = login("b11234567@" + DOMAIN);
+        auth.completeWelcome(ming, "王小明", true);
+        User hua = login("b11234568@" + DOMAIN);
+        auth.completeWelcome(hua, "林小華", true);
+
+        auth.updateProfile(ming, "王小明", "", true, "Koi_Fan");
+        assertEquals(ming, auth.publicProfile("KOI_FAN"));
+        // 自己存第二次不算撞名
+        auth.updateProfile(ming, "王小明", "嗨", true, "koi_fan");
+
+        ValidationException taken = assertThrows(ValidationException.class,
+                () -> auth.updateProfile(hua, "林小華", "", true, "koi_fan"));
+        assertEquals("這個 ID 已經有人使用", taken.getMessage());
+        assertNull(hua.getHandle());
+
+        auth.updateProfile(ming, "王小明", "", true, "");
+        assertThrows(NotFoundException.class, () -> auth.publicProfile("koi_fan"));
     }
 }

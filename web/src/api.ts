@@ -21,7 +21,7 @@ export type EventDetail = EventSummary & {
 export type MenuItem = { key: "EXPLORE" | "MY_EVENTS" | "MANAGE" | "PROFILE"; label: string; path: string };
 export type Me = {
   id: string; email: string; name: string | null; studentId: string | null;
-  avatarId: string | null; bio: string; publicProfile: boolean;
+  avatarId: string | null; bio: string; publicProfile: boolean; handle: string | null;
   needsWelcome: boolean; admin: boolean; menu: MenuItem[];
 };
 export type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null };
@@ -30,7 +30,7 @@ export type Profile = {
   semesters: { semester: string; count: number; hours: number; events: ProfileEvent[] }[];
   absent: ProfileEvent[];
 };
-export type PublicProfile = Omit<Profile, "absent"> & { id: string; name: string; avatarId: string | null; bio: string };
+export type PublicProfile = Omit<Profile, "absent"> & { id: string; handle: string | null; name: string; avatarId: string | null; bio: string };
 export type CheckInResult = { name: string; studentId: string; avatarId: string | null; checkedInAt: string; checkedIn: number; registered: number };
 export type Guest = {
   userId: string; studentId: string; name: string; avatarId: string | null; email: string; registeredAt: string;

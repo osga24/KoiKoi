@@ -78,6 +78,29 @@ class ProfileApiTest extends ApiTestSupport {
         b.get("/api/session").andExpect(jsonPath("$.user.avatarId").value(third));
     }
 
+    @Test
+    void customIdFindsTheProfileAndMustBeUnique() throws Exception {
+        Browser an = login("z11395003@yuntech.edu.tw", "張小安");
+        Browser bei = login("z11395004@yuntech.edu.tw", "李小北");
+        String id = json(profile(an, "Koi_An").andExpect(status().isOk())
+                .andExpect(jsonPath("$.handle").value("koi_an")), "$.id");
+
+        // 自訂 ID 不分大小寫；原本的編號也還能用
+        mvc.perform(get("/api/users/KOI_AN")).andExpect(status().isOk()).andExpect(jsonPath("$.id").value(id));
+        mvc.perform(get("/api/users/" + id)).andExpect(jsonPath("$.handle").value("koi_an"));
+
+        profile(bei, "koi_an").andExpect(status().is(422)).andExpect(jsonPath("$.detail").value("這個 ID 已經有人使用"));
+        profile(bei, "k").andExpect(status().is(422));
+
+        profile(an, "").andExpect(jsonPath("$.handle").value(nullValue()));
+        mvc.perform(get("/api/users/koi_an")).andExpect(status().isNotFound());
+    }
+
+    private static ResultActions profile(Browser who, String handle) throws Exception {
+        return who.perform(put("/api/me").contentType(MediaType.APPLICATION_JSON)
+                .content("{\"name\":\"小名\",\"bio\":\"\",\"publicProfile\":true,\"handle\":\"" + handle + "\"}"));
+    }
+
     private static ResultActions avatar(Browser who, MediaType type, byte[] bytes) throws Exception {
         return who.perform(put("/api/me/avatar").contentType(type).content(bytes));
     }

@@ -87,13 +87,13 @@ public class AuthApi {
     }
 
     public record Me(String id, String email, String name, String studentId, boolean needsWelcome, boolean admin,
-            List<MenuItem> menu, String avatarId, String bio, boolean publicProfile) {
+            List<MenuItem> menu, String avatarId, String bio, boolean publicProfile, String handle) {
         static Me of(User user) {
             return new Me(user.getId(), user.getEmail(), user.getName(),
                     user instanceof Student student ? student.getStudentId() : null, user.needsWelcome(),
                     user.isAdmin(),
                     user.getMenu().stream().map(m -> new MenuItem(m.name(), m.getLabel(), m.getPath())).toList(),
-                    user.getAvatarId(), user.getBio(), user.isPublicProfile());
+                    user.getAvatarId(), user.getBio(), user.isPublicProfile(), user.getHandle());
         }
     }
 

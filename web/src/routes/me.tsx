@@ -135,7 +135,7 @@ export function ProfilePage() {
       <title>個人檔案 - KoiKoi</title>
       <Head who={me} sub={me.studentId ?? me.email}>
         <Link className="btn btn--line" to="/me/profile/edit">編輯</Link>
-        {me.publicProfile && <ShareLink path={`/users/${me.id}`} title={me.name ?? ""} />}
+        {me.publicProfile && <ShareLink path={`/users/${me.handle ?? me.id}`} title={me.name ?? ""} />}
       </Head>
       <Participation p={p} empty={<><p>還沒有參與紀錄</p><Link className="btn" to="/">探索活動</Link></>} />
       {p.absent.length > 0 && (
@@ -217,7 +217,10 @@ export async function profileEditAction({ request }: ActionFunctionArgs) {
     }
     await api("/api/me", {
       method: "PUT",
-      body: { name: String(form.get("name")).trim(), bio: String(form.get("bio")).trim(), publicProfile: form.get("publicProfile") === "on" },
+      body: {
+        name: String(form.get("name")).trim(), bio: String(form.get("bio")).trim(), publicProfile: form.get("publicProfile") === "on",
+        handle: String(form.get("handle") ?? "").trim(),
+      },
     });
   } catch (e) {
     return failure(e, request);
@@ -250,6 +253,18 @@ export function ProfileEdit() {
               <input type="checkbox" name="publicProfile" defaultChecked={me.publicProfile} aria-describedby="public-note" {...{ switch: "" }} />
             </label>
             <p id="public-note" className="meta">任何拿到連結的人都能看到你的頭貼、姓名、自我介紹與參與紀錄，不包含學號與報名未出席紀錄</p>
+          </div>
+        )}
+        {me.studentId && (
+          <div className="field">
+            <label htmlFor="handle">自訂 ID</label>
+            <div className="affix">
+              <span id="handle-prefix">/users/</span>
+              {/* 沒填就用隨機編號，所以拿目前的編號當提示 */}
+              <input id="handle" name="handle" defaultValue={me.handle ?? ""} placeholder={me.id} maxLength={20}
+                pattern="[A-Za-z][A-Za-z0-9_]{2,19}" title="3 到 20 字，英文字母開頭，只能用英文、數字和底線"
+                autoCapitalize="none" autoCorrect="off" spellCheck={false} aria-describedby="handle-prefix" />
+            </div>
           </div>
         )}
         <div className="row">

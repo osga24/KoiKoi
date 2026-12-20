@@ -99,6 +99,7 @@ type Me = {
   avatarId: string | null; // 頭貼，顯示用 /api/images/{avatarId}
   bio: string;             // 自我介紹，150 字內，沒填為 ""
   publicProfile: boolean;  // 是否公開個人檔案（/api/users/{id}），預設 false
+  handle: string | null;   // 自訂 ID（小寫），沒設定時網址用 id
 };
 ```
 
@@ -137,10 +138,10 @@ type Me = {
 |---|---|---|
 | GET | `/api/me/profile` | `Profile`（見下）；教職員沒有參與紀錄，回傳全部為 0 / 空陣列 |
 | GET | `/api/me/participation.csv` | CSV 檔 |
-| PUT | `/api/me` | body `{ name, bio, publicProfile }`，回傳 `Me`；姓名必填 30 字內、自我介紹 150 字內，不符 422 |
+| PUT | `/api/me` | body `{ name, bio, publicProfile, handle }`，回傳 `Me`；姓名必填 30 字內、自我介紹 150 字內；`handle` 空白表示不設定，否則 3 到 20 字、英文字母開頭、只能用英文數字與底線（不分大小寫，存小寫），已被別人使用 422 |
 | PUT | `/api/me/avatar` | body 是圖片本身（`image/jpeg` 或 `image/png`，5 MB 內），回傳 `Me`；前端先裁成 512×512 JPEG。和活動圖片共用每天上限 |
 | DELETE | `/api/me/avatar` | `Me` |
-| GET | `/api/users/{id}` | `PublicProfile`（不需登入）；沒公開或不存在一律 404 |
+| GET | `/api/users/{id 或自訂 ID}` | `PublicProfile`（不需登入）；自訂 ID 不分大小寫；沒公開或不存在一律 404 |
 
 ```ts
 type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null };
@@ -153,7 +154,7 @@ type Profile = {
 };
 // 不含學號、缺席紀錄與私人活動
 type PublicProfile = {
-  id: string; name: string; avatarId: string | null; bio: string;
+  id: string; handle: string | null; name: string; avatarId: string | null; bio: string;
   totalCount: number; totalHours: number; thisSemesterCount: number;
   semesters: Profile["semesters"];
 };

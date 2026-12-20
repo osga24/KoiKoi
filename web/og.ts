@@ -1,7 +1,11 @@
-// 活動分享預覽（og 標籤）：正式環境由 cover.ts、開發時由 Vite 外掛加到 /events/:id 的 HTML
+// 分享預覽（og 標籤）：正式環境由 cover.ts、開發時由 Vite 外掛加到 /events/:id 和 /users/:key 的 HTML
 export const W = 1200;
 export const H = 630;
 export const EVENT_PAGE = /^\/events\/([A-Za-z0-9]{1,32})\/?$/;
+// 使用者 ID 或自訂 ID
+export const USER_PAGE = /^\/users\/([A-Za-z0-9_]{1,32})\/?$/;
+
+export type User = { id: string; handle: string | null; name: string; avatarId: string | null; bio: string; totalCount: number; totalHours: number };
 
 export type Ev = { id: string; title: string; unit: { name: string; color: string }; location: string; startTime: string; endTime: string; imageId?: string | null; bannerId?: string | null;
   coverColor?: string | null; coverLayout?: string | null;
@@ -18,12 +22,15 @@ export const when = (start: string, end: string) =>
 
 export const escape = (s: string) => s.replace(/[&<>"']/g, (c) => `&#${c.charCodeAt(0)};`);
 
-export async function fetchEvent(api: string, id: string): Promise<Ev | null> {
-  const res = await fetch(`${api}/api/events/${id}`, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000) });
+async function getJson<T>(url: string): Promise<T | null> {
+  const res = await fetch(url, { headers: { Accept: "application/json" }, signal: AbortSignal.timeout(5000) });
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`api ${res.status}`);
   return res.json();
 }
+export const fetchEvent = (api: string, id: string) => getJson<Ev>(`${api}/api/events/${id}`);
+// 沒開公開個人檔案也是 404
+export const fetchUser = (api: string, key: string) => getJson<User>(`${api}/api/users/${encodeURIComponent(key)}`);
 
 type Headers = Record<string, string | string[] | undefined>;
 const first = (v: string | string[] | undefined) => String(v ?? "").split(",")[0].trim();
@@ -31,22 +38,50 @@ const first = (v: string | string[] | undefined) => String(v ?? "").split(",")[0
 export const originOf = (h: Headers, publicUrl?: string) =>
   publicUrl?.replace(/\/$/, "") || `${first(h["x-forwarded-proto"]) || "http"}://${first(h["x-forwarded-host"]) || first(h.host)}`;
 
-export function withOg(html: string, e: Ev, origin: string) {
-  const description = `${when(e.startTime, e.endTime)}，${e.location}`;
+type Og = { type: string; title: string; description: string; url: string; image: string };
+function og(html: string, o: Og) {
   const meta = [
-    `<meta property="og:type" content="website" />`,
+    `<meta property="og:type" content="${o.type}" />`,
     `<meta property="og:site_name" content="KoiKoi" />`,
-    `<meta property="og:title" content="${escape(e.title)}" />`,
-    `<meta property="og:description" content="${escape(description)}" />`,
-    `<meta property="og:url" content="${escape(`${origin}/events/${e.id}`)}" />`,
-    // 橫幅上傳時已裁成 W×H
-    `<meta property="og:image" content="${escape(e.bannerId ? `${origin}/api/images/${e.bannerId}` : `${origin}/covers/${e.id}.png`)}" />`,
+    `<meta property="og:title" content="${escape(o.title)}" />`,
+    `<meta property="og:description" content="${escape(o.description)}" />`,
+    `<meta property="og:url" content="${escape(o.url)}" />`,
+    `<meta property="og:image" content="${escape(o.image)}" />`,
     `<meta property="og:image:width" content="${W}" />`,
     `<meta property="og:image:height" content="${H}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,
-    `<meta name="description" content="${escape(description)}" />`,
+    `<meta name="description" content="${escape(o.description)}" />`,
   ].join("\n    ");
   return html
-    .replace("<title>KoiKoi</title>", `<title>${escape(e.title)} - KoiKoi</title>`)
+    .replace("<title>KoiKoi</title>", `<title>${escape(o.title)} - KoiKoi</title>`)
     .replace("</head>", `  ${meta}\n  </head>`);
+}
+
+export const withOg = (html: string, e: Ev, origin: string) => og(html, {
+  type: "website", title: e.title, description: `${when(e.startTime, e.endTime)}，${e.location}`, url: `${origin}/events/${e.id}`,
+  // 橫幅上傳時已裁成 W×H
+  image: e.bannerId ? `${origin}/api/images/${e.bannerId}` : `${origin}/covers/${e.id}.png`,
+});
+
+export function withUserOg(html: string, u: User, origin: string) {
+  const key = u.handle ?? u.id;
+  return og(html, {
+    type: "profile", title: u.name, description: u.bio.trim() || `參與 ${u.totalCount} 場活動，累計 ${u.totalHours} 小時`,
+    url: `${origin}/users/${key}`, image: `${origin}/covers/users/${key}.png`,
+  });
+}
+
+// 網址是活動頁或公開個人頁時，回傳替 HTML 加上 og 標籤的函式；其他網址或查不到時回 null
+export async function ogFor(api: string, path: string): Promise<((html: string, origin: string) => string) | null> {
+  const id = path.match(EVENT_PAGE)?.[1];
+  if (id) {
+    const e = await fetchEvent(api, id);
+    return e && ((html, origin) => withOg(html, e, origin));
+  }
+  const key = path.match(USER_PAGE)?.[1];
+  if (key) {
+    const u = await fetchUser(api, key);
+    return u && ((html, origin) => withUserOg(html, u, origin));
+  }
+  return null;
 }

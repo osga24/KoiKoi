@@ -73,7 +73,7 @@ public class MeApi {
 
     @PutMapping("/me")
     public Me updateProfile(User me, @RequestBody ProfileInput input) {
-        auth.updateProfile(me, input.name(), input.bio(), input.publicProfile());
+        auth.updateProfile(me, input.name(), input.bio(), input.publicProfile(), input.handle());
         return Me.of(me);
     }
 
@@ -91,13 +91,13 @@ public class MeApi {
         return Me.of(me);
     }
 
-    /** 公開個人檔案（不需登入）：不含學號、缺席與私人活動。 */
-    @GetMapping("/users/{userId}")
-    public PublicProfile publicProfile(@PathVariable String userId) {
-        User user = auth.publicProfile(userId);
+    /** 公開個人檔案（不需登入），用編號或自訂 ID 找：不含學號、缺席與私人活動。 */
+    @GetMapping("/users/{key}")
+    public PublicProfile publicProfile(@PathVariable String key) {
+        User user = auth.publicProfile(key);
         ParticipationSummary s = events.publicParticipation(user);
-        return new PublicProfile(user.getId(), user.getName(), user.getAvatarId(), user.getBio(), s.totalCount(),
-                s.totalHours(), s.thisSemesterCount(), SemesterRecord.of(s));
+        return new PublicProfile(user.getId(), user.getHandle(), user.getName(), user.getAvatarId(), user.getBio(),
+                s.totalCount(), s.totalHours(), s.thisSemesterCount(), SemesterRecord.of(s));
     }
 
     /** 報名時的內容；公開活動可以不送。 */
@@ -111,11 +111,12 @@ public class MeApi {
             List<SemesterRecord> semesters, List<ProfileEvent> absent) {
     }
 
-    public record PublicProfile(String id, String name, String avatarId, String bio, int totalCount,
+    public record PublicProfile(String id, String handle, String name, String avatarId, String bio, int totalCount,
             BigDecimal totalHours, int thisSemesterCount, List<SemesterRecord> semesters) {
     }
 
-    public record ProfileInput(String name, String bio, boolean publicProfile) {
+    /** {@code handle} 空白表示不設定自訂 ID。 */
+    public record ProfileInput(String name, String bio, boolean publicProfile, String handle) {
     }
 
     public record SemesterRecord(String semester, int count, BigDecimal hours, List<ProfileEvent> events) {

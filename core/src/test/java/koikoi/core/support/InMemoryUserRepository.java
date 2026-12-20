@@ -22,6 +22,11 @@ public class InMemoryUserRepository implements UserRepository {
     }
 
     @Override
+    public Optional<User> findByHandle(String handle) {
+        return store.values().stream().filter(u -> handle.equals(u.getHandle())).findFirst();
+    }
+
+    @Override
     public void save(User user) {
         store.put(user.getId(), user);
     }

@@ -42,7 +42,7 @@ public class JdbcUserRepository extends JdbcRepository<String, User> implements 
                 ? new Student(id, email, rs.getString(prefix + "student_id"), name, consentAt, createdAt)
                 : new Staff(id, email, name, consentAt, createdAt);
         user.restoreProfile(rs.getString(prefix + "avatar_id"), rs.getString(prefix + "bio"),
-                rs.getBoolean(prefix + "public_profile"));
+                rs.getBoolean(prefix + "public_profile"), rs.getString(prefix + "handle"));
         return user;
     }
 
@@ -59,12 +59,18 @@ public class JdbcUserRepository extends JdbcRepository<String, User> implements 
         p.put("avatar_id", user.getAvatarId());
         p.put("bio", user.getBio());
         p.put("public_profile", user.isPublicProfile());
+        p.put("handle", user.getHandle());
         return p;
     }
 
     @Override
     public Optional<User> findByEmail(String email) {
         return query("SELECT * FROM users WHERE email = :email", Map.of("email", email)).stream().findFirst();
+    }
+
+    @Override
+    public Optional<User> findByHandle(String handle) {
+        return query("SELECT * FROM users WHERE handle = :handle", Map.of("handle", handle)).stream().findFirst();
     }
 
     @Override

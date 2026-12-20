@@ -1,7 +1,7 @@
 import { lazy, Suspense, type CSSProperties } from "react";
 import { Form, Link, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { api, failure, type Announcement, type Category, type EventDetail, type EventSummary, type Unit } from "../api";
-import { Alert, Cal, Confirm, Cover, EventList, ShareLink, Icon, Status, Submit, Thumb, UnitMark, day, dayLabel, hours, time, useMe } from "../ui";
+import { Alert, Confirm, Cover, EventList, ShareLink, Icon, Status, Submit, Thumb, UnitMark, day, dayLabel, hours, time, useMe } from "../ui";
 import { NotifyButton } from "../push";
 
 export async function exploreLoader({ request }: LoaderFunctionArgs) {
@@ -135,6 +135,8 @@ export function EventPage() {
   const e = useLoaderData<typeof eventLoader>();
   const me = useMe();
   const reg = e.registration?.active ? e.registration : null;
+  // 自動封面的分欄、置中版型已經畫了圖示，再放一次會重複
+  const icon = e.imageId && (e.bannerId || e.coverLayout === "POSTER");
   return (
     <article className="event tinted" style={{ "--tint": e.unit.color } as CSSProperties}>
       <title>{`${e.title} - KoiKoi`}</title>
@@ -148,16 +150,20 @@ export function EventPage() {
           <ShareLink path={`/events/${e.id}`} title={e.title} />
         </div>
       </div>
-      <dl className="facts">
-        <div>
-          <dt className="visually-hidden">時間</dt>
-          <dd><Cal at={e.startTime} /><span><b>{day(e.startTime)}</b><span className="meta num">{hours(e.startTime, e.endTime)}</span></span></dd>
-        </div>
-        <div>
-          <dt className="visually-hidden">地點</dt>
-          <dd><span className="tile"><Icon name="pin" /></span><span><b>{e.location}</b></span></dd>
-        </div>
-      </dl>
+      {/* 畫面上排在標題前面；原始碼放在標題後，讀螢幕軟體從標題往下念才會念到 */}
+      <div className="event-id">
+        {icon && <img className="event-icon" src={`/api/images/${e.imageId}`} alt="" width={640} height={640} decoding="async" />}
+        <dl className="facts">
+          <div>
+            <dt className="visually-hidden">時間</dt>
+            <dd><Icon name="calendar" /><span><b>{day(e.startTime)}</b> <span className="meta num">{hours(e.startTime, e.endTime)}</span></span></dd>
+          </div>
+          <div>
+            <dt className="visually-hidden">地點</dt>
+            <dd><Icon name="pin" /><b>{e.location}</b></dd>
+          </div>
+        </dl>
+      </div>
       <section className="reg" aria-labelledby="reg">
         <h2 id="reg">報名</h2>
         <dl>

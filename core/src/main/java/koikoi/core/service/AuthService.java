@@ -8,6 +8,7 @@ import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Optional;
 
@@ -82,10 +83,17 @@ public class AuthService {
         tx.inTransaction(() -> users.save(user));
     }
 
-    /** 編輯姓名、自我介紹與是否公開個人檔案。 */
-    public void updateProfile(User user, String name, String bio, boolean publicProfile) {
-        user.editProfile(name, bio, publicProfile);
-        tx.inTransaction(() -> users.save(user));
+    /** 編輯姓名、自我介紹、是否公開個人檔案與自訂 ID。 */
+    public void updateProfile(User user, String name, String bio, boolean publicProfile, String handle) {
+        String h = User.normalizeHandle(handle);
+        tx.inTransaction(() -> {
+            // shortcut: 兩人同時搶同一個 ID 時，後存的會撞到資料庫的 UNIQUE 而回 500；真的發生再改成鎖
+            if (h != null && users.findByHandle(h).filter(other -> !other.equals(user)).isPresent()) {
+                throw new ValidationException("這個 ID 已經有人使用");
+            }
+            user.editProfile(name, bio, publicProfile, h);
+            users.save(user);
+        });
     }
 
     /** 換頭貼（圖片編號）；null 表示移除。 */
@@ -94,9 +102,10 @@ public class AuthService {
         tx.inTransaction(() -> users.save(user));
     }
 
-    /** 公開的個人檔案；不存在或沒有公開都當成找不到，不透露帳號是否存在。 */
-    public User publicProfile(String userId) {
-        return users.findById(userId).filter(User::isPublicProfile)
+    /** 公開的個人檔案，用編號或自訂 ID 找；不存在或沒有公開都當成找不到，不透露帳號是否存在。 */
+    public User publicProfile(String key) {
+        return users.findById(key).or(() -> users.findByHandle(key.toLowerCase(Locale.ROOT)))
+                .filter(User::isPublicProfile)
                 .orElseThrow(() -> new NotFoundException("找不到這個人"));
     }
 

@@ -10,6 +10,7 @@ import static koikoi.core.user.MenuItem.MY_EVENTS;
 import static koikoi.core.user.MenuItem.PROFILE;
 import static org.junit.jupiter.api.Assertions.assertEquals;
 import static org.junit.jupiter.api.Assertions.assertFalse;
+import static org.junit.jupiter.api.Assertions.assertNull;
 import static org.junit.jupiter.api.Assertions.assertThrows;
 import static org.junit.jupiter.api.Assertions.assertTrue;
 
@@ -77,17 +78,30 @@ class UserTest {
     @Test
     void editProfileValidatesBioAndKeepsOldValuesOnFailure() {
         User user = student("U1", "B11234567");
-        user.editProfile("王小明", " 吉他社社長 ", true);
+        user.editProfile("王小明", " 吉他社社長 ", true, " Koi_Fan ");
         assertEquals("吉他社社長", user.getBio());
         assertTrue(user.isPublicProfile());
+        assertEquals("koi_fan", user.getHandle());
 
-        assertThrows(ValidationException.class, () -> user.editProfile("王大明", "字".repeat(151), false));
-        assertThrows(ValidationException.class, () -> user.editProfile(" ", "", false));
+        assertThrows(ValidationException.class, () -> user.editProfile("王大明", "字".repeat(151), false, null));
+        assertThrows(ValidationException.class, () -> user.editProfile(" ", "", false, null));
+        assertThrows(ValidationException.class, () -> user.editProfile("王大明", "", false, "1koi"));
         assertEquals("王小明", user.getName());
         assertTrue(user.isPublicProfile());
+        assertEquals("koi_fan", user.getHandle());
 
-        user.editProfile("王小明", null, false);
+        user.editProfile("王小明", null, false, " ");
         assertEquals("", user.getBio());
         assertFalse(user.isPublicProfile());
+        assertNull(user.getHandle());
+    }
+
+    @Test
+    void handleIsLowercaseLettersDigitsAndUnderscore() {
+        assertEquals("abc", User.normalizeHandle("ABC"));
+        assertEquals("a" + "1".repeat(19), User.normalizeHandle("a" + "1".repeat(19)));
+        for (String bad : new String[] {"ab", "a".repeat(21), "_koi", "9koi", "koi-fan", "koi.fan", "小明abc"}) {
+            assertThrows(ValidationException.class, () -> User.normalizeHandle(bad), bad);
+        }
     }
 }

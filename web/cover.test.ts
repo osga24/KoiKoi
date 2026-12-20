@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { render } from "takumi-js";
-import { cover, glyph, renderCover, textOn } from "./cover.ts";
-import { escape, H, originOf, W, when, withOg } from "./og.ts";
+import { cover, glyph, renderCover, renderUserCover, textOn } from "./cover.ts";
+import { escape, H, originOf, W, when, withOg, withUserOg } from "./og.ts";
 
 test("字色挑對比高的那個", () => {
   assert.equal(textOn("#1971c2"), "#ffffff");
@@ -86,5 +86,32 @@ test("版型和封面顏色；預覽沒填時間也畫得出來", async () => {
     const rgba = await raw(layout);
     // 左下角是背景：用自訂的米白，不是單位的藍
     assert.deepEqual([...rgba.subarray(((H - 4) * W + 4) * 4, ((H - 4) * W + 4) * 4 + 3)], [0xf4, 0xef, 0xe6], layout);
+  }
+});
+
+const user = { id: "U7K3M9X2P4Q8R6T1", handle: null, name: `<i>"小魚"</i>`, avatarId: null, bio: "A&B", totalCount: 12, totalHours: 36.5 };
+
+test("個人檔案的 og 標籤有跳脫，網址優先用自訂 ID", () => {
+  const html = withUserOg("<head><title>KoiKoi</title></head>", user, "https://koikoi.tw");
+  assert.match(html, /<title>&#60;i&#62;&#34;小魚&#34;&#60;\/i&#62; - KoiKoi<\/title>/);
+  assert.match(html, /og:type" content="profile"/);
+  assert.match(html, /og:description" content="A&#38;B"/);
+  assert.match(html, /og:url" content="https:\/\/koikoi.tw\/users\/U7K3M9X2P4Q8R6T1"/);
+  const named = withUserOg("<head></head>", { ...user, handle: "koi_fish" }, "https://koikoi.tw");
+  assert.match(named, /og:url" content="https:\/\/koikoi.tw\/users\/koi_fish"/);
+  assert.match(named, /og:image" content="https:\/\/koikoi.tw\/covers\/users\/koi_fish.png"/);
+});
+
+test("沒有自我介紹時用參與統計當描述", () => {
+  const html = withUserOg("<head></head>", { ...user, bio: " " }, "https://koikoi.tw");
+  assert.match(html, /og:description" content="參與 12 場活動，累計 36.5 小時"/);
+});
+
+test("個人檔案畫得出 PNG，有頭貼和沒頭貼都可以", async () => {
+  const avatar = await render({ type: "container", style: { width: 64, height: 64, backgroundColor: "#2f9e44" }, children: [] }, { width: 64, height: 64, format: "jpeg" });
+  for (const png of [await renderUserCover(user), await renderUserCover({ ...user, avatarId: "a-1" }, avatar)].map((b) => Buffer.from(b))) {
+    assert.equal(png.subarray(1, 4).toString(), "PNG");
+    assert.equal(png.readUInt32BE(16), W);
+    assert.equal(png.readUInt32BE(20), H);
   }
 });

@@ -26,7 +26,7 @@ public class JdbcRegistrationRepository implements RegistrationRepository {
     static final String CHECKED_IN_BY_COLUMNS = "cb.id AS cb_id, cb.email AS cb_email, cb.name AS cb_name,"
             + " cb.identity AS cb_identity, cb.student_id AS cb_student_id, cb.consent_at AS cb_consent_at,"
             + " cb.created_at AS cb_created_at, cb.avatar_id AS cb_avatar_id, cb.bio AS cb_bio,"
-            + " cb.public_profile AS cb_public_profile";
+            + " cb.public_profile AS cb_public_profile, cb.handle AS cb_handle";
     static final String CHECKED_IN_BY_JOIN = " LEFT JOIN users cb ON cb.id = registrations.checked_in_by";
 
     private final JdbcClient jdbc;

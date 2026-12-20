@@ -1,11 +1,11 @@
 // 活動封面：沒有橫幅時的分享預覽，從活動資料即時畫出 1200×630 的圖；
-// 也替 /events/:id 的 HTML 加上分享預覽用的 og 標籤
-import { createServer } from "node:http";
+// 公開個人檔案的分享預覽圖也在這裡畫；並替 /events/:id、/users/:key 的 HTML 加上分享預覽用的 og 標籤
+import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { render } from "takumi-js";
 import type { Node } from "takumi-js/helpers";
-import { EVENT_PAGE, fetchEvent as fetchFrom, H, originOf, W, when, withOg, type Ev as Cover } from "./og.ts";
+import { EVENT_PAGE, fetchEvent as fetchFrom, fetchUser, H, ogFor, originOf, USER_PAGE, W, when, type Ev as Cover, type User } from "./og.ts";
 
 const INK = "#14203e";
 const ACCENT = "#e3401f";
@@ -49,7 +49,8 @@ export function cover(e: Cover, icon: Uint8Array, art?: Uint8Array): Node {
   if (e.coverLayout === "POSTER") return root({ flexDirection: "column", justifyContent: "space-between", padding: 72 }, [
     unit,
     text(e.title, { fontSize: 88, fontWeight: 700, lineHeight: 1.18, lineClamp: 3 }),
-    box({ display: "flex", flexDirection: "column", gap: 6 }, [
+    // 時間地點靠右下：活動頁的圖示會壓在封面左下角
+    box({ display: "flex", flexDirection: "column", alignItems: "flex-end", alignSelf: "flex-end", gap: 6, maxWidth: "70%", textAlign: "right" }, [
       text(at, { fontSize: 30, fontWeight: 700 }),
       text(e.location, { fontSize: 26, opacity: 0.82, lineClamp: 1 }),
     ]),
@@ -74,6 +75,29 @@ export function cover(e: Cover, icon: Uint8Array, art?: Uint8Array): Node {
   ]);
 }
 
+// 個人檔案：左邊圓形頭貼（沒有就用名字第一個字），右邊姓名、自我介紹和參與統計
+export function userCover(u: User, icon: Uint8Array, avatar?: Uint8Array): Node {
+  const D = 300;
+  return box({ width: W, height: H, display: "flex", padding: 72, backgroundColor: "#f4f6fb", color: INK, fontFamily: "Noto Sans TC" }, [
+    box({ position: "absolute", right: 72, bottom: 56, display: "flex", alignItems: "center", gap: 14 }, [
+      { type: "image", src: icon, width: 40, height: 40, style: { borderRadius: 10 } },
+      text("KoiKoi", { fontSize: 26, fontWeight: 700 }),
+    ]),
+    box({ flexGrow: 1, display: "flex", alignItems: "center", gap: 64 }, [
+      avatar
+        ? { type: "image", src: avatar, width: D, height: D, style: { flexShrink: 0, objectFit: "cover", borderRadius: D / 2 } }
+        : box({ width: D, height: D, flexShrink: 0, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: D / 2, backgroundColor: "#dce0e6", color: "#343f58" }, [
+          text(glyph(u.name), { fontSize: D * 0.42, fontWeight: 700, lineHeight: 1 }),
+        ]),
+      box({ flexGrow: 1, flexShrink: 1, minWidth: 0, display: "flex", flexDirection: "column", gap: 20, overflowWrap: "anywhere" }, [
+        text(u.name, { fontSize: 68, fontWeight: 700, lineHeight: 1.2, lineClamp: 2 }),
+        ...(u.bio.trim() ? [text(u.bio.trim(), { fontSize: 30, lineHeight: 1.5, color: "#343f58", lineClamp: 3 })] : []),
+        text(`參與 ${u.totalCount} 場活動・累計 ${u.totalHours} 小時`, { fontSize: 28, fontWeight: 700, color: "#5b6375", lineClamp: 1 }),
+      ]),
+    ]),
+  ]);
+}
+
 // @fontsource 已把 Noto Sans TC 切成上百個 unicode-range 子集；只登記，畫圖時用到哪些字才讀哪些檔
 const FONT_DIR = new URL("./node_modules/@fontsource/noto-sans-tc/", import.meta.url);
 async function fontFaces(weight: number) {
@@ -93,6 +117,7 @@ const fonts = [...(await fontFaces(400)), ...(await fontFaces(700))];
 const icon = await readFile(new URL("./public/icon.png", import.meta.url));
 
 export const renderCover = (e: Cover, art?: Uint8Array) => render(cover(e, icon, art), { width: W, height: H, format: "png", fonts });
+export const renderUserCover = (u: User, avatar?: Uint8Array) => render(userCover(u, icon, avatar), { width: W, height: H, format: "png", fonts });
 
 // .env 裡留空的值當成沒設定
 const API = process.env.KOIKOI_API || "http://localhost:8080";
@@ -110,6 +135,21 @@ async function fetchArt(imageId: string) {
 // ETag 加上啟動時間：改了封面樣式重啟後，瀏覽器不會拿舊圖的 304
 const BOOT = Date.now().toString(36);
 const covers = new Map<string, { etag: string; png: Uint8Array }>();
+
+// 用畫圖的欄位算 ETag：沒變就回 304 或快取的圖，變了才重畫
+async function sendCover(req: IncomingMessage, res: ServerResponse, key: string, fields: object, draw: () => Promise<Uint8Array>) {
+  const etag = `"${createHash("sha1").update(BOOT + JSON.stringify(fields)).digest("base64url")}"`;
+  const headers = { ETag: etag, "Cache-Control": "public, max-age=60, stale-while-revalidate=600" };
+  if (req.headers["if-none-match"] === etag) return void res.writeHead(304, headers).end();
+  let hit = covers.get(key);
+  if (hit?.etag !== etag) {
+    if (covers.size >= 500) covers.clear();
+    hit = { etag, png: await draw() };
+    covers.set(key, hit);
+  }
+  res.writeHead(200, { ...headers, "Content-Type": "image/png", "Content-Length": hit.png.byteLength });
+  res.end(req.method === "HEAD" ? undefined : hit.png);
+}
 
 // 編輯頁的即時預覽：用表單上的值畫，不讀活動；字數上限和表單一樣
 // shortcut: 預覽沒有限流，被拿來大量畫圖時在反向代理加限流
@@ -129,8 +169,9 @@ async function preview(q: URLSearchParams) {
 const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   const path = url.pathname;
+  const userImg = path.match(/^\/covers\/users\/([A-Za-z0-9_]{1,32})\.png$/);
   const img = path.match(/^\/covers\/([A-Za-z0-9]{1,32})\.png$/);
-  const page = path.match(EVENT_PAGE);
+  const page = path.match(EVENT_PAGE) ?? path.match(USER_PAGE);
   try {
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, { Allow: "GET, HEAD" }).end();
@@ -138,26 +179,22 @@ const server = createServer(async (req, res) => {
       const png = await preview(url.searchParams);
       res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.byteLength, "Cache-Control": "public, max-age=300" });
       res.end(req.method === "HEAD" ? undefined : png);
+    } else if (userImg) {
+      const u = await fetchUser(API, userImg[1]);
+      if (!u) return void res.writeHead(404).end();
+      // 只取畫圖用到的欄位，本學期場次之類的變了不必重畫
+      const fields: User = { id: u.id, handle: u.handle, name: u.name, avatarId: u.avatarId, bio: u.bio, totalCount: u.totalCount, totalHours: u.totalHours };
+      await sendCover(req, res, `users/${u.id}`, fields, async () => renderUserCover(fields, u.avatarId ? await fetchArt(u.avatarId) : undefined));
     } else if (img) {
       const e = await fetchEvent(img[1]);
       if (!e) return void res.writeHead(404).end();
       const fields: Cover = { id: e.id, title: e.title, unit: e.unit, location: e.location, startTime: e.startTime, endTime: e.endTime, imageId: e.imageId,
         coverColor: e.coverColor, coverLayout: e.coverLayout };
-      const etag = `"${createHash("sha1").update(BOOT + JSON.stringify(fields)).digest("base64url")}"`;
-      const headers = { ETag: etag, "Cache-Control": "public, max-age=60, stale-while-revalidate=600" };
-      if (req.headers["if-none-match"] === etag) return void res.writeHead(304, headers).end();
-      let hit = covers.get(e.id);
-      if (hit?.etag !== etag) {
-        if (covers.size >= 500) covers.clear();
-        hit = { etag, png: await renderCover(fields, e.imageId ? await fetchArt(e.imageId) : undefined) };
-        covers.set(e.id, hit);
-      }
-      res.writeHead(200, { ...headers, "Content-Type": "image/png", "Content-Length": hit.png.byteLength });
-      res.end(req.method === "HEAD" ? undefined : hit.png);
+      await sendCover(req, res, e.id, fields, async () => renderCover(fields, e.imageId ? await fetchArt(e.imageId) : undefined));
     } else if (page) {
       let html = await readFile(new URL("index.html", INDEX), "utf8");
-      const e = await fetchEvent(page[1]);
-      if (e) html = withOg(html, e, originOf(req.headers, PUBLIC_URL));
+      const addOg = await ogFor(API, path);
+      if (addOg) html = addOg(html, originOf(req.headers, PUBLIC_URL));
       res.writeHead(200, { "Content-Type": "text/html; charset=utf-8", "Cache-Control": "no-cache" });
       res.end(req.method === "HEAD" ? undefined : html);
     } else {
