@@ -20,6 +20,9 @@ public abstract class User {
     private String name;
     private LocalDateTime consentAt;
     private final LocalDateTime createdAt;
+    private String avatarId;
+    private String bio = "";
+    private boolean publicProfile;
     private final List<Role> roles = new CopyOnWriteArrayList<>();
 
     protected User(String id, String email, String name, LocalDateTime consentAt, LocalDateTime createdAt) {
@@ -84,6 +87,29 @@ public abstract class User {
         this.name = name.strip();
     }
 
+    /** 編輯個人檔案。公開時任何人都能用連結看到頭貼、姓名、自我介紹與參與紀錄。 */
+    public void editProfile(String name, String bio, boolean publicProfile) {
+        String b = bio == null ? "" : bio.strip();
+        if (b.codePointCount(0, b.length()) > 150) {
+            throw new ValidationException("自我介紹 150 字以內");
+        }
+        rename(name);
+        this.bio = b;
+        this.publicProfile = publicProfile;
+    }
+
+    /** 換頭貼；null 表示移除。 */
+    public void changeAvatar(String imageId) {
+        this.avatarId = imageId;
+    }
+
+    /** 從資料庫載入個人檔案欄位（由資料層呼叫，不檢查）。 */
+    public void restoreProfile(String avatarId, String bio, boolean publicProfile) {
+        this.avatarId = avatarId;
+        this.bio = bio;
+        this.publicProfile = publicProfile;
+    }
+
     /** 重新設定角色（載入或指派變動時由資料層呼叫）。 */
     public void replaceRoles(List<Role> newRoles) {
         roles.clear();
@@ -112,6 +138,18 @@ public abstract class User {
 
     public LocalDateTime getCreatedAt() {
         return createdAt;
+    }
+
+    public String getAvatarId() {
+        return avatarId;
+    }
+
+    public String getBio() {
+        return bio;
+    }
+
+    public boolean isPublicProfile() {
+        return publicProfile;
     }
 
     @Override

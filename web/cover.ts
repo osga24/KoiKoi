@@ -1,4 +1,4 @@
-// 活動封面：從活動資料即時畫出 1200×630 的圖，右邊 630×630 是列表縮圖裁切的範圍；
+// 活動封面：沒有橫幅時的分享預覽，從活動資料即時畫出 1200×630 的圖；
 // 也替 /events/:id 的 HTML 加上分享預覽用的 og 標籤
 import { createServer } from "node:http";
 import { createHash } from "node:crypto";
@@ -26,26 +26,51 @@ export const glyph = (title: string) => title.match(/[\p{L}\p{N}]/u)?.[0] ?? "K"
 const box = (style: Node["style"], children: Node[]): Node => ({ type: "container", style, children });
 const text = (text: string, style: Node["style"]): Node => ({ type: "text", text, style });
 
-// 有活動圖片時放在右邊方塊取代大字，不是正方形就從中間裁
+const HEX = /^#[0-9a-f]{6}$/i;
+
+// 版型：SPLIT 右邊方塊放活動圖示或大字；POSTER 滿版大標題；CENTER 圖示和標題置中。圖示不是正方形就從中間裁
 export function cover(e: Cover, icon: Uint8Array, art?: Uint8Array): Node {
-  const bg = /^#[0-9a-f]{6}$/i.test(e.unit.color) ? e.unit.color : ACCENT;
+  const bg = [e.coverColor, e.unit.color].find((c) => c && HEX.test(c)) ?? ACCENT;
   const fg = textOn(bg);
-  return box({ width: W, height: H, display: "flex", backgroundColor: bg, color: fg, fontFamily: "Noto Sans TC" }, [
+  const tint = fg === INK ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.14)";
+  const at = e.startTime ? when(e.startTime, e.endTime) : "";
+  const unit = box({ display: "flex", alignItems: "center", gap: 16 }, [
+    { type: "image", src: icon, width: 48, height: 48, style: { borderRadius: 12 } },
+    text(e.unit.name, { fontSize: 28, fontWeight: 700, lineClamp: 1 }),
+  ]);
+  const tile = (size: number, radius: number): Node => art
+    ? { type: "image", src: art, width: size, height: size, style: { objectFit: "cover", borderRadius: radius } }
+    : box({ width: size, height: size, display: "flex", alignItems: "center", justifyContent: "center", borderRadius: radius, backgroundColor: tint }, [
+      text(glyph(e.title), { fontSize: size * 0.64, fontWeight: 700, lineHeight: 1 }),
+    ]);
+  const root = (style: Node["style"], children: Node[]) =>
+    box({ width: W, height: H, display: "flex", backgroundColor: bg, color: fg, fontFamily: "Noto Sans TC", ...style }, children);
+
+  if (e.coverLayout === "POSTER") return root({ flexDirection: "column", justifyContent: "space-between", padding: 72 }, [
+    unit,
+    text(e.title, { fontSize: 88, fontWeight: 700, lineHeight: 1.18, lineClamp: 3 }),
+    box({ display: "flex", flexDirection: "column", gap: 6 }, [
+      text(at, { fontSize: 30, fontWeight: 700 }),
+      text(e.location, { fontSize: 26, opacity: 0.82, lineClamp: 1 }),
+    ]),
+  ]);
+  if (e.coverLayout === "CENTER") return root({ flexDirection: "column", alignItems: "center", justifyContent: "center", gap: 28, padding: 72, textAlign: "center" }, [
+    tile(168, 36),
+    text(e.title, { fontSize: 60, fontWeight: 700, lineHeight: 1.25, lineClamp: 2 }),
+    text([at, e.location].filter(Boolean).join("・"), { fontSize: 28, fontWeight: 700, opacity: 0.9, lineClamp: 1 }),
+  ]);
+  return root({}, [
     box({ width: W - H, height: H, padding: 64, display: "flex", flexDirection: "column", justifyContent: "space-between" }, [
-      box({ display: "flex", alignItems: "center", gap: 16 }, [
-        { type: "image", src: icon, width: 48, height: 48, style: { borderRadius: 12 } },
-        text(e.unit.name, { fontSize: 28, fontWeight: 700, lineClamp: 1 }),
-      ]),
+      unit,
       text(e.title, { fontSize: 58, fontWeight: 700, lineHeight: 1.25, lineClamp: 4 }),
       box({ display: "flex", flexDirection: "column", gap: 6 }, [
-        text(when(e.startTime, e.endTime), { fontSize: 28, fontWeight: 700 }),
+        text(at, { fontSize: 28, fontWeight: 700 }),
         text(e.location, { fontSize: 24, opacity: 0.82, lineClamp: 1 }),
       ]),
     ]),
-    box({
-      width: H, height: H, display: "flex", alignItems: "center", justifyContent: "center",
-      backgroundColor: fg === INK ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.14)",
-    }, [art ? { type: "image", src: art, width: H, height: H, style: { objectFit: "cover" } } : text(glyph(e.title), { fontSize: 400, fontWeight: 700, lineHeight: 1 })]),
+    box({ width: H, height: H, display: "flex", alignItems: "center", justifyContent: "center", backgroundColor: tint }, [
+      art ? { type: "image", src: art, width: H, height: H, style: { objectFit: "cover" } } : text(glyph(e.title), { fontSize: 400, fontWeight: 700, lineHeight: 1 }),
+    ]),
   ]);
 }
 
@@ -86,17 +111,38 @@ async function fetchArt(imageId: string) {
 const BOOT = Date.now().toString(36);
 const covers = new Map<string, { etag: string; png: Uint8Array }>();
 
+// 編輯頁的即時預覽：用表單上的值畫，不讀活動；字數上限和表單一樣
+// shortcut: 預覽沒有限流，被拿來大量畫圖時在反向代理加限流
+async function preview(q: URLSearchParams) {
+  const date = (s: string) => (Number.isNaN(Date.parse(`${s.slice(0, 16)}Z`)) ? "" : s);
+  const startTime = date(q.get("start") ?? "");
+  const image = q.get("image") ?? "";
+  const e: Cover = {
+    id: "", title: (q.get("title") ?? "").slice(0, 50), location: (q.get("location") ?? "").slice(0, 100),
+    unit: { name: (q.get("unit") ?? "").slice(0, 50), color: q.get("color") ?? "" }, coverLayout: q.get("layout"),
+    startTime, endTime: date(q.get("end") ?? "") || startTime,
+  };
+  const art = /^[A-Za-z0-9-]{1,64}$/.test(image) ? await fetchArt(image).catch(() => undefined) : undefined;
+  return renderCover(e, art);
+}
+
 const server = createServer(async (req, res) => {
-  const path = new URL(req.url ?? "/", "http://x").pathname;
+  const url = new URL(req.url ?? "/", "http://x");
+  const path = url.pathname;
   const img = path.match(/^\/covers\/([A-Za-z0-9]{1,32})\.png$/);
   const page = path.match(EVENT_PAGE);
   try {
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, { Allow: "GET, HEAD" }).end();
+    } else if (path === "/covers/preview.png") {
+      const png = await preview(url.searchParams);
+      res.writeHead(200, { "Content-Type": "image/png", "Content-Length": png.byteLength, "Cache-Control": "public, max-age=300" });
+      res.end(req.method === "HEAD" ? undefined : png);
     } else if (img) {
       const e = await fetchEvent(img[1]);
       if (!e) return void res.writeHead(404).end();
-      const fields: Cover = { id: e.id, title: e.title, unit: e.unit, location: e.location, startTime: e.startTime, endTime: e.endTime, imageId: e.imageId };
+      const fields: Cover = { id: e.id, title: e.title, unit: e.unit, location: e.location, startTime: e.startTime, endTime: e.endTime, imageId: e.imageId,
+        coverColor: e.coverColor, coverLayout: e.coverLayout };
       const etag = `"${createHash("sha1").update(BOOT + JSON.stringify(fields)).digest("base64url")}"`;
       const headers = { ETag: etag, "Cache-Control": "public, max-age=60, stale-while-revalidate=600" };
       if (req.headers["if-none-match"] === etag) return void res.writeHead(304, headers).end();

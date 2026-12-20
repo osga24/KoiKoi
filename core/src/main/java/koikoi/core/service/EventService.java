@@ -14,6 +14,7 @@ import koikoi.core.audit.AuditLog;
 import koikoi.core.csv.ParticipantExporter;
 import koikoi.core.csv.ParticipationExporter;
 import koikoi.core.event.Event;
+import koikoi.core.event.EventCategory;
 import koikoi.core.event.EventDetails;
 import koikoi.core.event.EventView;
 import koikoi.core.event.Registration;
@@ -55,18 +56,19 @@ public class EventService {
         this.clock = clock;
     }
 
-    /** 首頁：還沒結束、沒取消的活動，依開始時間排序。 */
+    /** 首頁：還沒結束、沒取消的公開活動，依開始時間排序。私人活動只能從連結進入。 */
     public List<Event> upcoming() {
-        return events.findUpcoming(now());
+        return events.findUpcoming(now()).stream().filter(e -> !e.isInviteOnly()).toList();
     }
 
-    /** 在即將舉行的活動中，依關鍵字（標題、說明、地點、單位）、單位與開始日期篩選；條件為 null 或空白表示不限。 */
-    public List<Event> search(String keyword, String unitId, LocalDate from, LocalDate to) {
+    /** 在即將舉行的活動中，依關鍵字（標題、說明、地點、單位）、單位、分類與開始日期篩選；條件為 null 或空白表示不限。 */
+    public List<Event> search(String keyword, String unitId, EventCategory category, LocalDate from, LocalDate to) {
         String q = keyword == null || keyword.isBlank() ? null : keyword.strip().toLowerCase(Locale.ROOT);
         return upcoming().stream()
                 .filter(e -> q == null || Stream.of(e.getTitle(), e.getDescription(), e.getLocation(),
                         e.getUnit().getName()).anyMatch(s -> s.toLowerCase(Locale.ROOT).contains(q)))
                 .filter(e -> unitId == null || unitId.isBlank() || e.getUnit().getId().equals(unitId))
+                .filter(e -> category == null || e.getCategory() == category)
                 .filter(e -> from == null || !e.getStartTime().toLocalDate().isBefore(from))
                 .filter(e -> to == null || !e.getStartTime().toLocalDate().isAfter(to))
                 .toList();
@@ -90,6 +92,11 @@ public class EventService {
     /** 單位的所有活動（含已結束與已取消），依開始時間排序。 */
     public List<Event> eventsOf(Unit unit) {
         return events.findByUnit(unit.getId());
+    }
+
+    /** 單位頁：單位的公開活動（含已結束與已取消）。 */
+    public List<Event> publicEventsOf(Unit unit) {
+        return eventsOf(unit).stream().filter(e -> !e.isInviteOnly()).toList();
     }
 
     public Event create(User operator, String unitId, EventDetails details) {
@@ -135,14 +142,21 @@ public class EventService {
                 event.getUnit().getName() + "已取消原訂 " + WHEN.format(event.getStartTime()) + " 的活動");
     }
 
-    /** 報名；鎖住活動後才檢查名額，確保不超額。 */
-    public Registration register(User user, String eventId) {
+    /**
+     * 報名；鎖住活動後才檢查名額，確保不超額。
+     *
+     * @param inviteCode 私人活動的邀請碼；公開活動忽略
+     */
+    public Registration register(User user, String eventId, String inviteCode) {
         Student student = requireStudent(user);
         if (student.needsWelcome()) {
             throw new ValidationException("請先完成首次登入設定");
         }
         return tx.inTransaction(() -> {
-            Registration registration = student.registerEvent(lock(eventId), now());
+            Event event = lock(eventId);
+            // shortcut: 猜錯邀請碼沒有次數限制；有人暴力猜時再加上限
+            event.requireInvite(inviteCode);
+            Registration registration = student.registerEvent(event, now());
             registrations.save(registration);
             return registration;
         });
@@ -184,8 +198,17 @@ public class EventService {
 
     /** 個人參與紀錄與即將參加的活動；教職員不能報名，紀錄是空的。 */
     public ParticipationSummary participation(User user) {
-        List<Registration> mine = user instanceof Student student ? registrations.findByStudent(student) : List.of();
-        return ParticipationSummary.of(mine, now());
+        return ParticipationSummary.of(registrationsOf(user), now());
+    }
+
+    /** 公開個人檔案的參與紀錄：不列私人活動，別人不能從檔案找到只給受邀者的活動。 */
+    public ParticipationSummary publicParticipation(User user) {
+        return ParticipationSummary.of(
+                registrationsOf(user).stream().filter(r -> !r.getEvent().isInviteOnly()).toList(), now());
+    }
+
+    private List<Registration> registrationsOf(User user) {
+        return user instanceof Student student ? registrations.findByStudent(student) : List.of();
     }
 
     /** 匯出我的參與紀錄 CSV（已報到的活動）。 */

@@ -1,10 +1,10 @@
-import { Suspense, useEffect, useRef, useState, type ChangeEvent, type FormEvent, type MouseEvent, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
 import {
-  Form, Link, redirect, useActionData, useBeforeUnload, useBlocker, useFetcher, useLoaderData,
+  Form, Link, NavLink, Outlet, redirect, useActionData, useBeforeUnload, useBlocker, useFetcher, useLoaderData, useRouteLoaderData, useSearchParams,
   type ActionFunctionArgs, type Blocker, type LoaderFunctionArgs,
 } from "react-router";
-import { api, ApiError, failure, load, type CheckInResult, type EventDetail, type EventSummary, type Guest, type Unit } from "../api";
-import { Alert, Confirm, EventList, ShareLink, Submit, UnitMark, time, useMe, when } from "../ui";
+import { api, ApiError, failure, load, type Category, type CheckInResult, type CoverLayout, type EventDetail, type EventSummary, type Guest, type Unit, type UnitRef } from "../api";
+import { Alert, Avatar, Confirm, EventList, ShareLink, Submit, UnitMark, time, useMe, when } from "../ui";
 import { Markdown } from "./explore";
 
 type ManagedUnit = { unit: Unit; events: EventSummary[] };
@@ -14,44 +14,128 @@ export const manageLoader = ({ request }: LoaderFunctionArgs) => load<ManagedUni
 const over = (e: EventSummary) => e.status === "ENDED" || e.status === "CANCELLED";
 
 // 開始前看報名人數，開始後看報到人數
-const counts = (e: EventSummary) =>
-  e.status === "CANCELLED" ? <span className="tag" data-status={e.status}>{e.statusLabel}</span> : (
-    <span className="num">{e.status === "OPEN" || e.status === "FULL" ? `報名 ${e.registered} / ${e.capacity}` : `報到 ${e.checkedIn} / ${e.registered}`}</span>
-  );
+const counts = (e: EventSummary) => (
+  <>
+    {e.inviteOnly && <span className="tag">私人</span>}
+    {e.status === "CANCELLED" ? <span className="tag" data-status={e.status}>{e.statusLabel}</span> : (
+      <span className="num">{e.status === "OPEN" || e.status === "FULL" ? `報名 ${e.registered} / ${e.capacity}` : `報到 ${e.checkedIn} / ${e.registered}`}</span>
+    )}
+  </>
+);
 
-export function Manage() {
+const useUnits = () => useRouteLoaderData<typeof manageLoader>("manage")!;
+const byStart = (a: EventSummary, b: EventSummary) => a.startTime.localeCompare(b.startTime);
+
+// 和後端 Event.CHECK_IN_LEAD 一樣：開始前 60 分鐘開放掃描，到結束為止
+const LEAD = 3600e3;
+const scannable = (e: EventSummary, now: number) =>
+  e.status !== "CANCELLED" && now >= Date.parse(e.startTime) - LEAD && now < Date.parse(e.endTime);
+
+/** 管理主控台：模組欄常駐，點了只把那個模組載入右邊。 */
+export function Desk() {
   const units = useLoaderData<typeof manageLoader>();
   const me = useMe()!;
+  const now = Date.now();
+  const live = units.flatMap((u) => u.events).filter((e) => scannable(e, now)).length;
+  const modules: [string, ReactNode][] = [
+    ["/manage/events", "活動"],
+    ["/manage/check-in", <>報到{live > 0 && <span className="count num">{live}<span className="visually-hidden"> 場可報到</span></span>}</>],
+    ["/manage/announcements", "公告"],
+  ];
+  if (me.admin) modules.push(["/manage/units", "單位"]);
+  return (
+    <div className="desk">
+      <nav aria-label="管理" className="modules">
+        {modules.map(([to, label]) => <NavLink key={to} to={to} viewTransition>{label}</NavLink>)}
+      </nav>
+      <div className="module"><Outlet /></div>
+    </div>
+  );
+}
+
+export function Events() {
+  const units = useUnits();
+  const [params, setParams] = useSearchParams();
+  const only = units.find((u) => u.unit.id === params.get("unit"));
+  // 後端由舊到新排；結束的收起來，最近結束的在前
+  const events = (only ? [only] : units).flatMap((u) => u.events).sort(byStart);
+  const past = events.filter(over).reverse();
+  const list = (events: EventSummary[], empty: string) => (
+    <EventList events={events} empty={<p>{empty}</p>} to={(e) => `/manage/events/${e.id}`} note={counts} showUnit={!only && units.length > 1} />
+  );
   return (
     <>
-      <title>管理 - KoiKoi</title>
+      <title>活動 - KoiKoi</title>
       <div className="page-head row">
-        <h1>管理</h1>
-        {me.admin && <Link className="btn btn--line" to="/admin/units">單位管理</Link>}
+        <h1>活動</h1>
+        {units.length > 0 && <NewEvent units={only ? [only.unit] : units.map((u) => u.unit)} />}
       </div>
-      {units.length === 0 && <div className="empty"><p>你還沒有被指派到任何單位</p></div>}
-      {units.map(({ unit, events }) => {
-        // 後端由舊到新排；結束的收起來，最近結束的在前
-        const past = events.filter(over).reverse();
-        const list = (events: EventSummary[], empty: string) => (
-          <EventList events={events} empty={<p>{empty}</p>} to={(e) => `/manage/events/${e.id}`} note={counts} showUnit={false} />
-        );
-        return (
-          <section key={unit.id} className="block">
-            <div className="row spread">
-              <h2><UnitMark unit={unit} />{unit.name}</h2>
-              <Link className="btn btn--line" to={`/manage/events/new?unit=${unit.id}`}>新增活動</Link>
+      {units.length === 0 ? <div className="empty"><p>你還沒有被指派到任何單位</p></div> : (
+        <>
+          {units.length > 1 && (
+            <div className="tools">
+              <label className="visually-hidden" htmlFor="unit-filter">單位</label>
+              <select id="unit-filter" className="unit-filter" value={only?.unit.id ?? ""}
+                onChange={(ev) => setParams(ev.target.value ? { unit: ev.target.value } : {}, { replace: true, preventScrollReset: true })}>
+                <option value="">全部單位</option>
+                {Object.entries(Object.groupBy(units, (u) => u.unit.typeLabel)).map(([type, group]) => (
+                  <optgroup key={type} label={type}>
+                    {group!.map(({ unit }) => <option key={unit.id} value={unit.id}>{unit.name}</option>)}
+                  </optgroup>
+                ))}
+              </select>
             </div>
-            {list(events.filter((e) => !over(e)), past.length ? "沒有即將舉行的活動" : "還沒有活動")}
-            {past.length > 0 && (
-              <details className="alt past">
-                <summary>已結束 {past.length}</summary>
-                {list(past, "")}
-              </details>
-            )}
-          </section>
-        );
-      })}
+          )}
+          {list(events.filter((e) => !over(e)), past.length ? "沒有即將舉行的活動" : "還沒有活動")}
+          {past.length > 0 && (
+            <details className="alt past">
+              <summary>已結束 {past.length}</summary>
+              {list(past, "")}
+            </details>
+          )}
+        </>
+      )}
+    </>
+  );
+}
+
+/** 只有一個單位就直接去表單；好幾個就先選主辦單位。 */
+function NewEvent({ units }: { units: Unit[] }) {
+  const id = useId();
+  if (units.length === 1) return <Link className="btn" to={`/manage/events/new?unit=${units[0].id}`}>新增活動</Link>;
+  return (
+    <>
+      <button type="button" className="btn" popoverTarget={id}>新增活動</button>
+      <ul id={id} popover="auto" className="pick" aria-label="主辦單位">
+        {units.map((u) => (
+          <li key={u.id}>
+            <Link to={`/manage/events/new?unit=${u.id}`} onClick={() => document.getElementById(id)?.hidePopover()}>
+              <UnitMark unit={u} />{u.name}
+            </Link>
+          </li>
+        ))}
+      </ul>
+    </>
+  );
+}
+
+/** 進行中或今天的活動；開放掃描的點了直接開相機，還沒開放的進名單。 */
+export function CheckIn() {
+  const units = useUnits();
+  const now = Date.now();
+  const today = new Date(now).toLocaleDateString("sv");
+  const events = units.flatMap((u) => u.events)
+    .filter((e) => scannable(e, now) || (e.status !== "CANCELLED" && e.startTime.startsWith(today) && Date.parse(e.endTime) > now))
+    .sort(byStart);
+  return (
+    <>
+      <title>報到 - KoiKoi</title>
+      <div className="page-head"><h1>報到</h1></div>
+      <EventList events={events} empty={<p>今天沒有要報到的活動</p>} showUnit={units.length > 1}
+        to={(e) => `/manage/events/${e.id}${scannable(e, now) ? "/scan" : ""}`}
+        note={(e) => scannable(e, now)
+          ? <span className="num">報到 {e.checkedIn} / {e.registered}</span>
+          : <span className="num meta">{time(local(Date.parse(e.startTime) - LEAD))} 開放報到</span>} />
     </>
   );
 }
@@ -60,17 +144,19 @@ export function Manage() {
 const aiEnabled = (request: Request) =>
   api<{ enabled: boolean }>("/api/manage/ai", { signal: request.signal }).then((r) => r.enabled, () => false);
 
+const categoriesOf = (request: Request) => api<Category[]>("/api/categories", { signal: request.signal });
+
 export async function newEventLoader({ request }: LoaderFunctionArgs) {
   const unitId = new URL(request.url).searchParams.get("unit");
-  const [units, ai] = await Promise.all([load<ManagedUnit[]>(request, "/api/manage/units"), aiEnabled(request)]);
+  const [units, ai, categories] = await Promise.all([load<ManagedUnit[]>(request, "/api/manage/units"), aiEnabled(request), categoriesOf(request)]);
   const unit = units.find((u) => u.unit.id === unitId)?.unit;
   if (!unit) throw new Response("", { status: 404 });
-  return { unit, event: null, ai };
+  return { unit, event: null, ai, categories };
 }
 
 export async function editEventLoader({ params, request }: LoaderFunctionArgs) {
-  const [event, ai] = await Promise.all([load<EventDetail>(request, `/api/events/${params.id}`), aiEnabled(request)]);
-  return { unit: event.unit, event, ai };
+  const [event, ai, categories] = await Promise.all([load<EventDetail>(request, `/api/events/${params.id}`), aiEnabled(request), categoriesOf(request)]);
+  return { unit: event.unit, event, ai, categories };
 }
 
 function input(form: FormData) {
@@ -79,7 +165,9 @@ function input(form: FormData) {
     title: form.get("title"), description: form.get("description"), location: form.get("location"),
     startTime: form.get("startTime") || null, endTime: form.get("endTime") || null,
     capacity: Number(form.get("capacity")), creditHours: hours === "" ? null : Number(hours),
-    imageId: form.get("imageId") || null,
+    imageId: form.get("imageId") || null, bannerId: form.get("bannerId") || null,
+    coverColor: form.get("coverColor") || null, coverLayout: form.get("coverLayout") || null, inviteCode: form.get("inviteCode") || null,
+    category: form.get("category") || null,
   };
 }
 
@@ -102,16 +190,22 @@ export async function eventFormAction({ params, request }: ActionFunctionArgs) {
   }
 }
 
+// 32 個字剛好整除 256，不會偏向某些字；拿掉容易看錯的 0、O、1、I
+const CODE_CHARS = "23456789ABCDEFGHJKLMNPQRSTUVWXYZ";
+const newCode = () => Array.from(crypto.getRandomValues(new Uint8Array(6)), (b) => CODE_CHARS[b % 32]).join("");
+
 // datetime-local 的值，用裝置當地時間；"sv" 的格式剛好是 YYYY-MM-DD HH:mm:ss
 const local = (ms: number) => new Date(ms).toLocaleString("sv").slice(0, 16).replace(" ", "T");
 
 export function EventForm() {
-  const { unit, event: e, ai } = useLoaderData<typeof newEventLoader | typeof editEventLoader>();
+  const { unit, event: e, ai, categories } = useLoaderData<typeof newEventLoader | typeof editEventLoader>();
   const editable = !e || (e.status !== "CANCELLED" && e.status !== "ENDED");
   const form = useRef<HTMLFormElement>(null);
   const blocker = useUnsaved(form);
   const [start, setStart] = useState(e?.startTime.slice(0, 16) ?? "");
   const [preview, setPreview] = useState<string | null>(null);
+  const [invite, setInvite] = useState(!!e?.inviteCode);
+  const [code] = useState(() => e?.inviteCode ?? newCode());
 
   // 結束時間跟著開始時間移，保留原本的長度；原本沒有長度就給 2 小時
   function moveEnd(ev: ChangeEvent<HTMLInputElement>) {
@@ -133,6 +227,12 @@ export function EventForm() {
           <div className="field">
             <label htmlFor="title">活動名稱</label>
             <input id="title" name="title" maxLength={50} required autoComplete="off" defaultValue={e?.title} />
+          </div>
+          <div className="field">
+            <label htmlFor="category">分類</label>
+            <select id="category" name="category" defaultValue={e?.category ?? "OTHER"}>
+              {categories.map((c) => <option key={c.id} value={c.id}>{c.label}</option>)}
+            </select>
           </div>
           <div className="field">
             <label htmlFor="location">地點</label>
@@ -173,10 +273,21 @@ export function EventForm() {
               </div>
             )}
           </div>
-          <Assist unitId={unit.id} image={e?.imageId ?? null} enabled={ai} />
+          <label className="check">
+            <input type="checkbox" checked={invite} onChange={(ev) => setInvite(ev.currentTarget.checked)} />
+            私人活動
+          </label>
+          {invite && (
+            <div className="field">
+              <label htmlFor="inviteCode">邀請碼</label>
+              <input id="inviteCode" name="inviteCode" required minLength={4} maxLength={20} defaultValue={code}
+                autoComplete="off" autoCapitalize="characters" autoCorrect="off" spellCheck={false} />
+            </div>
+          )}
+          <Assist unit={unit} e={e} enabled={ai} />
           <div className="row">
             <Submit name="intent" value="save">{e ? "儲存" : "建立活動"}</Submit>
-            <Link className="btn btn--quiet" to={e ? `/manage/events/${e.id}` : "/manage"}>返回</Link>
+            <Link className="btn btn--quiet" to={e ? `/manage/events/${e.id}` : "/manage/events"}>返回</Link>
           </div>
         </fieldset>
       </Form>
@@ -243,26 +354,122 @@ function useTask(fallback: string) {
 
 const field = (form: HTMLFormElement, name: string) => form.elements.namedItem(name) as HTMLInputElement;
 
-// 最長邊縮到 1600 再轉成 JPEG：手機原圖太大，也順便拿掉照片裡的 GPS 等資訊
-async function shrink(file: File) {
-  const bitmap = await createImageBitmap(file);
-  const scale = Math.min(1, 1600 / Math.max(bitmap.width, bitmap.height));
-  const canvas = document.createElement("canvas");
-  canvas.width = Math.round(bitmap.width * scale);
-  canvas.height = Math.round(bitmap.height * scale);
-  const ctx = canvas.getContext("2d")!;
-  // JPEG 沒有透明，透明的地方給白底而不是黑底
-  ctx.fillStyle = "white";
-  ctx.fillRect(0, 0, canvas.width, canvas.height);
-  ctx.drawImage(bitmap, 0, 0, canvas.width, canvas.height);
-  bitmap.close();
-  return new Promise<Blob>((resolve, reject) =>
-    canvas.toBlob((blob) => (blob ? resolve(blob) : reject(new Error("toBlob"))), "image/jpeg", 0.85));
+// 裁切對話框用到才載入
+const Crop = lazy(() => import("../crop"));
+
+const SHAPES = {
+  bannerId: { name: "橫幅", width: 1200, height: 630 },
+  imageId: { name: "圖示", width: 640, height: 640 },
+} as const;
+
+const PALETTE = [
+  ["#14203e", "深藍"], ["#e3401f", "朱紅"], ["#1971c2", "藍"], ["#2f9e44", "綠"], ["#7048e8", "紫"], ["#f08c00", "橘"], ["#f4efe6", "米白"],
+] as const;
+const LAYOUTS: [CoverLayout, string][] = [["SPLIT", "分欄"], ["POSTER", "大標題"], ["CENTER", "置中"]];
+
+/** 沒有橫幅時分享預覽用自動封面；表單一改就重畫預覽，連續輸入時等停下來再畫。 */
+function CoverStyle({ unit, e, imageId, hidden }: { unit: UnitRef; e: EventDetail | null; imageId: string | null; hidden: boolean }) {
+  const ref = useRef<HTMLFieldSetElement>(null);
+  const [src, setSrc] = useState("");
+  useEffect(() => {
+    const form = ref.current!.form!;
+    let timer = 0;
+    const draw = () => {
+      const f = new FormData(form);
+      const q = new URLSearchParams({
+        title: String(f.get("title")), location: String(f.get("location")), start: String(f.get("startTime")), end: String(f.get("endTime")),
+        unit: unit.name, color: String(f.get("coverColor") || unit.color), layout: String(f.get("coverLayout")), image: imageId ?? "",
+      });
+      setSrc(`/covers/preview.png?${q}`);
+    };
+    const later = () => { clearTimeout(timer); timer = window.setTimeout(draw, 400); };
+    draw();
+    form.addEventListener("input", later);
+    return () => { form.removeEventListener("input", later); clearTimeout(timer); };
+  }, [unit, imageId]);
+
+  return (
+    <fieldset className="art" data-shape="cover" ref={ref} hidden={hidden}>
+      <legend>封面</legend>
+      {!hidden && src && <img src={src} alt="封面預覽" width={1200} height={630} />}
+      <fieldset className="seg" aria-label="版型">
+        {LAYOUTS.map(([value, label]) => (
+          <label key={value}>
+            <input type="radio" name="coverLayout" value={value} defaultChecked={(e?.coverLayout ?? "SPLIT") === value} />
+            {label}
+          </label>
+        ))}
+      </fieldset>
+      <fieldset className="swatches" aria-label="顏色">
+        {[[unit.color, "單位顏色", ""], ...PALETTE.filter(([c]) => c !== unit.color.toLowerCase()).map(([c, name]) => [c, name, c])].map(([color, name, value]) => (
+          <label key={name} className={value ? undefined : "mark"} style={{ "--swatch": color, "--unit": color } as CSSProperties}>
+            <input type="radio" name="coverColor" value={value} aria-label={name} defaultChecked={(e?.coverColor ?? "") === value} />
+            {!value && <span aria-hidden="true">{Array.from(unit.name)[0]}</span>}
+          </label>
+        ))}
+      </fieldset>
+    </fieldset>
+  );
+}
+
+/** 選好的圖先裁切再上傳；已有的圖可以拿出來重新裁切。 */
+function Picture({ name, unitId, id, setId, say, children }: {
+  name: keyof typeof SHAPES; unitId: string; id: string | null; setId: (id: string | null) => void;
+  say: (text: string) => void; children?: ReactNode;
+}) {
+  const shape = SHAPES[name];
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const task = useTask("讀不到這張圖片，請換一張試試");
+
+  function open(src: string) {
+    task.run(async () => {
+      const el = new Image();
+      el.src = src;
+      await el.decode();
+      setImg(el);
+    });
+  }
+
+  function cropped(blob: Promise<Blob> | null) {
+    const src = img!.src;
+    setImg(null);
+    // 圖已經解碼好，放掉網址不影響裁切
+    if (src.startsWith("blob:")) URL.revokeObjectURL(src);
+    if (blob) task.run(async () => {
+      const body = await blob;
+      setId((await api<{ imageId: string }>(`/api/manage/images?unitId=${encodeURIComponent(unitId)}`, { method: "POST", body })).imageId);
+      say(`已更新${shape.name}`);
+    });
+  }
+
+  return (
+    <fieldset className="art" data-shape={name}>
+      <legend>{shape.name}（選填）</legend>
+      {id && <img src={`/api/images/${id}`} alt={shape.name} width={shape.width} height={shape.height} />}
+      <div className="row">
+        <label className="btn btn--line">
+          {/* 每次開啟前清掉，才能再選同一張 */}
+          <input type="file" accept="image/*" className="visually-hidden" disabled={task.busy}
+            onClick={(ev) => { ev.currentTarget.value = ""; }}
+            onChange={(ev) => { const file = ev.currentTarget.files?.[0]; if (file) open(URL.createObjectURL(file)); }} />
+          {task.busy ? "處理中…" : id ? `更換${shape.name}` : `上傳${shape.name}`}
+        </label>
+        {children}
+        {id && <button type="button" className="btn btn--quiet" onClick={() => open(`/api/images/${id}`)} disabled={task.busy}>調整</button>}
+        {id && <button type="button" className="btn btn--quiet" onClick={() => setId(null)}>移除</button>}
+      </div>
+      {task.error && <p className="alert" role="alert">{task.error}</p>}
+      {img && <Suspense><Crop img={img} width={shape.width} height={shape.height} title={`調整${shape.name}`} onClose={cropped} /></Suspense>}
+      <input type="hidden" name={name} value={id ?? ""} />
+    </fieldset>
+  );
 }
 
 /** 活動圖片可以自己上傳或請 AI 產生；AI 只把草稿填進表單，用過就要勾選確認，主辦者看過才送得出去。 */
-function Assist({ unitId, image, enabled }: { unitId: string; image: string | null; enabled: boolean }) {
-  const [imageId, setImageId] = useState(image);
+function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; enabled: boolean }) {
+  const unitId = unit.id;
+  const [imageId, setImageId] = useState(e?.imageId ?? null);
+  const [bannerId, setBannerId] = useState(e?.bannerId ?? null);
   const [before, setBefore] = useState<{ title: string; description: string } | null>(null);
   const [used, setUsed] = useState(false);
   const [said, setSaid] = useState("");
@@ -270,7 +477,6 @@ function Assist({ unitId, image, enabled }: { unitId: string; image: string | nu
   const say = (text: string) => setSaid((last) => (last === text ? text + "\u00a0" : text));
   const write = useTask("AI 暫時無法使用，請稍後再試");
   const draw = useTask("AI 暫時無法使用，請稍後再試");
-  const upload = useTask("讀不到這張圖片，請換一張試試");
   const draft = <T,>(form: HTMLFormElement, kind: string) =>
     api<T>(`/api/manage/ai/${kind}`, { method: "POST", body: { ...input(new FormData(form)), unitId } });
 
@@ -303,18 +509,6 @@ function Assist({ unitId, image, enabled }: { unitId: string; image: string | nu
     });
   }
 
-  function pick(ev: ChangeEvent<HTMLInputElement>) {
-    const file = ev.currentTarget.files?.[0];
-    // 清掉才能再選同一張
-    ev.currentTarget.value = "";
-    if (!file) return;
-    upload.run(async () => {
-      const body = await shrink(file);
-      setImageId((await api<{ imageId: string }>(`/api/manage/images?unitId=${encodeURIComponent(unitId)}`, { method: "POST", body })).imageId);
-      say("已上傳圖片");
-    });
-  }
-
   return (
     <>
       {enabled && (
@@ -326,26 +520,17 @@ function Assist({ unitId, image, enabled }: { unitId: string; image: string | nu
         </div>
       )}
       {write.error && <p className="alert" role="alert">{write.error}</p>}
-      <fieldset className="art">
-        <legend>活動圖片（選填）</legend>
-        {imageId && <img src={`/api/images/${imageId}`} alt="活動圖片" width={1024} height={1024} />}
-        <div className="row">
-          <label className="btn btn--line">
-            <input type="file" accept="image/*" className="visually-hidden" onChange={pick} disabled={upload.busy} />
-            {upload.busy ? "上傳中…" : "上傳圖片"}
-          </label>
-          {enabled && (
-            <button type="button" className="btn btn--line" onClick={drawImage} disabled={draw.busy} aria-busy={draw.busy}>
-              {draw.busy ? "產生中…" : imageId ? "重新產生圖片" : "AI 產生圖片"}
-            </button>
-          )}
-          {imageId && <button type="button" className="btn btn--quiet" onClick={() => setImageId(null)}>移除圖片</button>}
-        </div>
-        {upload.error && <p className="alert" role="alert">{upload.error}</p>}
-        {draw.error && <p className="alert" role="alert">{draw.error}</p>}
-      </fieldset>
+      <Picture name="bannerId" unitId={unitId} id={bannerId} setId={setBannerId} say={say} />
+      <CoverStyle unit={unit} e={e} imageId={imageId} hidden={!!bannerId} />
+      <Picture name="imageId" unitId={unitId} id={imageId} setId={setImageId} say={say}>
+        {enabled && (
+          <button type="button" className="btn btn--line" onClick={drawImage} disabled={draw.busy} aria-busy={draw.busy}>
+            {draw.busy ? "產生中…" : imageId ? "重新產生" : "AI 產生"}
+          </button>
+        )}
+      </Picture>
+      {draw.error && <p className="alert" role="alert">{draw.error}</p>}
       <p className="visually-hidden" role="status">{said}</p>
-      <input type="hidden" name="imageId" value={imageId ?? ""} />
       {used && (
         <label className="check">
           <input type="checkbox" required />
@@ -420,7 +605,7 @@ export function ManageEvent() {
     <div className="console">
       <title>{`${e.title} - KoiKoi`}</title>
       <div className="page-head">
-        <nav aria-label="位置" className="meta"><Link to="/manage">管理</Link></nav>
+        <nav aria-label="位置" className="meta"><Link to="/manage/events">活動</Link></nav>
         <h1>{e.title}</h1>
         <p className="meta line"><UnitMark unit={e.unit} />{e.unit.name}</p>
         <p className="meta line">{when(e.startTime, e.endTime)}{e.status !== "OPEN" && <span className="tag" data-status={e.status}>{e.statusLabel}</span>}</p>
@@ -429,11 +614,12 @@ export function ManageEvent() {
         <dl className="panel">
           <div><dt>已報到</dt><dd className="num">{e.checkedIn}</dd></div>
           <div><dt>已報名</dt><dd className="num">{e.registered} / {e.capacity}</dd></div>
+          {e.inviteCode && <div className="wide"><dt>邀請碼</dt><dd className="code">{e.inviteCode}</dd></div>}
         </dl>
         <div className="row actions">
           {open && <Link className="btn ticket-cta" to={`/manage/events/${e.id}/scan`}>掃描報到</Link>}
           {editable && <Link className="btn btn--line" to={`/manage/events/${e.id}/edit`}>編輯</Link>}
-          {open && <ShareLink id={e.id} title={e.title} />}
+          {open && <ShareLink path={`/events/${e.id}`} title={e.title} />}
           <Link className="btn btn--line" to={`/events/${e.id}`}>活動頁</Link>
         </div>
       </div>
@@ -485,7 +671,7 @@ function GuestRow({ g, open, onChecked }: { g: Guest; open: boolean; onChecked: 
   }, [f.data]);
   return (
     <li>
-      <strong className="who">{g.name}</strong>
+      <strong className="who"><Avatar name={g.name} avatarId={g.avatarId} lazy />{g.name}</strong>
       <span className="sid num meta">{g.studentId}</span>
       <span className="mail meta">{g.email}</span>
       <span className="did">

@@ -86,6 +86,7 @@
 | 建立、編輯、取消活動 | | | ✓ | ✓ |
 | 掃描報到、手動報到 | | | ✓ | ✓ |
 | 查看、匯出報名名單 | | | ✓ | ✓ |
+| 發布、刪除單位公告 | | | ✓ | ✓ |
 | 建立、停用單位 | | | | ✓ |
 | 指派主辦者與管理員 | | | | ✓ |
 | 停用帳號、下架活動、查看稽核紀錄 | | | | ✓ |
@@ -146,23 +147,28 @@
 | EVT-03 | 取消活動（保留紀錄） | M1 |
 | EVT-04 | 單位活動管理列表：報名人數、報到人數 | M1 |
 | EVT-05 | 報名名單（含報到狀態）與匯出 CSV | M1 |
-| EVT-06 | 封面圖片：依活動資料自動產生，用於活動頁、列表縮圖與分享預覽 | M2 |
+| EVT-06 | 封面圖片：沒有橫幅時依活動資料自動產生，用於活動頁與分享預覽；主辦者可選版型（分欄、大標題、置中）與顏色，編輯時即時預覽 | M2 |
 | EVT-07 | 候補名單與自動遞補 | M2 |
 | EVT-08 | 發訊息給所有報名者 | M2 |
 | EVT-09 | 報名自訂問題（例：葷素）、需核准的活動 | M3 |
 | EVT-10 | AI 協助撰寫活動介紹與產生圖片：只產生草稿，主辦者確認後才存檔；圖片每人每天有上限 | M1 |
-| EVT-11 | 主辦者上傳活動圖片：裁成正方形放在封面右半邊與列表縮圖；和 AI 圖片共用每天的上限 | M1 |
+| EVT-11 | 主辦者上傳圖片：橫幅（1200×630，取代自動封面）與圖示（正方形，放在自動封面與列表縮圖），上傳前可拖曳縮放裁切、之後可重新調整；和 AI 圖片共用每天的上限 | M1 |
+| EVT-12 | 私人活動：主辦者設定邀請碼，活動不出現在首頁、搜尋與單位頁，只能從連結進入；報名要輸入邀請碼（不分大小寫），邀請碼只有主辦者看得到 | M1 |
+| EVT-13 | 活動分類：建立、編輯時選一個分類（講座、工作坊、說明會、競賽、志工服務、運動、藝文、交流聯誼、其他），沒選為「其他」 | M1 |
+| EVT-14 | 單位公告：主辦者與管理員以單位名義發布、刪除公告（標題 40 字內、內容 300 字內），顯示到指定日期當天為止，最多 60 天；停用的單位不能發布，既有公告也不再顯示 | M1 |
 
 ### 4.4 瀏覽（BRW）
 
 | 編號 | 需求 | 里程碑 |
 |---|---|:-:|
-| BRW-01 | 首頁：即將舉行的活動，依開始時間排序 | M1 |
+| BRW-01 | 首頁：即將舉行的公開活動，依開始時間排序 | M1 |
 | BRW-02 | 活動頁：狀態、剩餘名額、主辦單位、報名按鈕 | M1 |
-| BRW-03 | 單位頁 | M1 |
+| BRW-03 | 單位頁：單位的公開活動 | M1 |
 | BRW-04 | 關鍵字搜尋、依日期與單位篩選 | M1 |
 | BRW-05 | 追蹤單位，有新活動時通知 | M2 |
 | BRW-06 | 分享活動：活動頁與主辦者的管理頁有「分享」，手機叫出系統分享選單、其他瀏覽器複製連結；連結貼到 LINE 等 App 會顯示封面、標題、時間與地點 | M1 |
+| BRW-07 | 依活動分類篩選，可以和關鍵字一起用 | M1 |
+| BRW-08 | 首頁顯示還在期限內的單位公告，新的在前 | M1 |
 
 ### 4.5 報名（REG）
 
@@ -190,9 +196,10 @@
 |---|---|:-:|
 | PRF-01 | 參與紀錄：已報到的活動，依學期分組，顯示場次與認證時數合計 | M1 |
 | PRF-02 | 缺席紀錄（只有本人看得到） | M1 |
-| PRF-03 | 公開個人檔案（預設關閉） | M2 |
+| PRF-03 | 公開個人檔案（預設關閉） | M1 |
 | PRF-04 | 參與證明，附驗證網址供他人查核 | M3 |
 | PRF-05 | 匯出我的參與紀錄 CSV | M1 |
+| PRF-06 | 自訂頭貼、姓名與自我介紹 | M1 |
 
 ### 4.8 通知（NTF）
 
@@ -297,13 +304,15 @@
 
 | 區塊 | 內容 | 誰看得到 |
 |---|---|---|
-| 基本資料 | 姓名、學號 | 本人 |
+| 基本資料 | 頭貼、姓名、自我介紹（150 字內） | 本人；頭貼與姓名給報名活動的主辦者（報到時對臉）；公開檔案開啟時所有人 |
+| 學號 | | 本人與報名活動的主辦者 |
 | 統計 | 累計參加場次、累計認證時數、本學期場次 | 本人；公開檔案開啟時所有人 |
 | 參與紀錄 | 已報到的活動，依學期分組：活動名稱、單位、日期、認證時數 | 本人；公開檔案開啟時所有人 |
 | 即將參加 | 已報名、尚未開始的活動 | 本人 |
 | 缺席 | 有報名、活動已結束、沒有報到 | 本人 |
 
-- 公開檔案（M2）只顯示姓名、統計與參與紀錄，不顯示學號、即將參加與缺席
+- 公開檔案在 `/users/{id}`，只顯示頭貼、姓名、自我介紹、統計與參與紀錄，不顯示學號、即將參加與缺席；私人活動不列入（統計也不算）
+- 頭貼由瀏覽器裁成 512×512 JPEG 再上傳，和活動圖片共用每天上限；換掉的舊圖一天後清掉
 - 認證時數由主辦者在活動上設定；沒設定的活動只計場次
 
 ### 6.2 學期計算
@@ -436,7 +445,8 @@ koikoi/
 | `admins` | email、granted_by、granted_at | 加上環境變數的初始名單 |
 | `units` | id、name、type、description、color、active、created_at | name 唯一 |
 | `unit_members` | unit_id、email、granted_by、granted_at | (unit_id, email) 唯一；以信箱指派，可早於首次登入 |
-| `events` | id、unit_id、title、description、location、start_time、end_time、capacity、credit_hours、image_id、cancelled、created_by、created_at、updated_at | capacity ≥ 1；end_time > start_time；image_id 參照 `images`，可為 null |
+| `events` | id、unit_id、title、description、location、start_time、end_time、capacity、credit_hours、image_id、banner_id、cover_color、cover_layout、category、cancelled、created_by、created_at、updated_at | capacity ≥ 1；end_time > start_time；image_id、banner_id 參照 `images`，可為 null；cover_color 為 null 時用單位代表色；cover_layout 為 SPLIT、POSTER 或 CENTER，預設 SPLIT；category 為分類代碼，預設 OTHER |
+| `announcements` | id、unit_id、title、body、show_until（date）、created_by、created_at | 單位公告；刪除時直接刪掉，紀錄在 `audit_log` |
 | `images` | id、created_by、created_at、content_type、content（bytea） | 活動圖片（主辦者上傳或 AI 產生）；沒有活動用到的草稿超過一天刪除 |
 | `registrations` | event_id、user_id、status（`REGISTERED` / `CANCELLED`）、registered_at、cancelled_at、checked_in_at、check_in_type（`QR` / `MANUAL`）、checked_in_by | (event_id, user_id) 唯一 |
 | `tickets` | ticket_id、user_id、last_used_step；M2 加上 public_key、bound_at、revoked_at | 每人最多一張有效票 |
@@ -760,16 +770,20 @@ KoiKoiException                    訊息為可直接顯示的中文
 | `/` | 探索 | 所有人 |
 | `/events/{id}` | 活動頁 | 所有人 |
 | `/units/{id}` | 單位頁 | 所有人 |
+| `/users/{id}` | 公開個人檔案（本人開啟時） | 所有人 |
 | `/login`、`/login/verify` | 登入 | 訪客 |
 | `/welcome` | 首次登入：姓名、個資告知 | 登入者 |
 | `/me/events` | 我的活動 | 學生 |
 | `/me/ticket` | 我的報到碼 | 學生 |
 | `/me/profile` | 個人檔案 | 登入者 |
-| `/manage` | 我負責的單位與活動 | 主辦者、管理員 |
+| `/me/profile/edit` | 編輯頭貼、姓名、自我介紹、是否公開 | 登入者 |
+| `/manage` | 管理主控台，模組欄常駐（活動、報到、公告、單位），預設進「活動」 | 主辦者、管理員 |
+| `/manage/events` | 我負責的活動，可依單位篩選 | 主辦者、管理員 |
+| `/manage/check-in` | 進行中與今天的活動，可報到的直接開掃描 | 主辦者、管理員 |
 | `/manage/events/new`、`/manage/events/{id}/edit` | 建立、編輯活動 | 主辦者、管理員 |
 | `/manage/events/{id}` | 名單、手動報到、匯出 | 主辦者、管理員 |
 | `/manage/events/{id}/scan` | 掃描報到 | 主辦者、管理員 |
-| `/admin/units`、`/admin/units/{id}` | 單位與主辦者指派 | 管理員 |
+| `/manage/units`、`/manage/units/{id}` | 單位與主辦者指派 | 管理員 |
 
 ### 12.3 JSON API
 

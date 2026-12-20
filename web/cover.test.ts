@@ -43,6 +43,14 @@ test("og 標籤插進 head 而且有跳脫", () => {
   assert.ok(html.trimEnd().endsWith("</head>"));
 });
 
+test("有橫幅時分享預覽用橫幅", () => {
+  const html = withOg("<head></head>", {
+    id: "E1", title: "t", unit: { name: "u", color: "#000000" }, location: "l",
+    startTime: "2026-12-21T13:30:00", endTime: "2026-12-21T15:30:00", bannerId: "b-1",
+  }, "https://koikoi.tw");
+  assert.match(html, /og:image" content="https:\/\/koikoi.tw\/api\/images\/b-1"/);
+});
+
 test("畫得出 PNG", async () => {
   const png = Buffer.from(await renderCover({
     id: "E0001", title: "資安講座：從 CTF 看網路攻防", unit: { name: "資訊管理系", color: "#1971c2" },
@@ -68,5 +76,15 @@ test("活動圖片畫在右邊方塊，不是正方形就從中間裁", async ()
   for (const x of [W - H + 10, W - 10]) {
     const [r, g, b] = at(x, H / 2);
     assert.ok(g > 200 && r < 60 && b < 60, `(${x}) ${[r, g, b]}`);
+  }
+});
+
+test("版型和封面顏色；預覽沒填時間也畫得出來", async () => {
+  const ev = { id: "", title: "期末音樂會", unit: { name: "吉他社", color: "#1971c2" }, location: "", startTime: "", endTime: "", coverColor: "#f4efe6" };
+  const raw = async (coverLayout: string) => Buffer.from(await render(cover({ ...ev, coverLayout }, new Uint8Array()), { width: W, height: H, format: "raw" }));
+  for (const layout of ["SPLIT", "POSTER", "CENTER"]) {
+    const rgba = await raw(layout);
+    // 左下角是背景：用自訂的米白，不是單位的藍
+    assert.deepEqual([...rgba.subarray(((H - 4) * W + 4) * 4, ((H - 4) * W + 4) * 4 + 3)], [0xf4, 0xef, 0xe6], layout);
   }
 });

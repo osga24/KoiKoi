@@ -23,7 +23,7 @@ export async function unitsAction({ request }: ActionFunctionArgs) {
       return await api<{ added: number }>("/api/admin/units/import", { method: "POST", body });
     }
     const unit = await api<Unit>("/api/admin/units", { method: "POST", body: unitInput(form) });
-    return redirect(`/admin/units/${unit.id}`);
+    return redirect(`/manage/units/${unit.id}`);
   } catch (e) {
     return failure(e, request);
   }
@@ -64,9 +64,9 @@ export function Units() {
   const shown = units.filter((u) => u.name.toLowerCase().includes(query));
   return (
     <>
-      <title>單位管理 - KoiKoi</title>
+      <title>單位 - KoiKoi</title>
       <div className="page-head row">
-        <h1>單位管理</h1>
+        <h1>單位</h1>
         <div className="row">
           <Sheet label="匯入主辦者" submit="匯入" intent="import" encType="multipart/form-data" className="btn btn--line">
             <div className="field">
@@ -95,7 +95,7 @@ export function Units() {
                 <ul className="list units">
                   {group.map((u) => (
                     <li key={u.id}>
-                      <Link to={`/admin/units/${u.id}`}><UnitMark unit={u} />{u.name}</Link>
+                      <Link to={`/manage/units/${u.id}`}><UnitMark unit={u} />{u.name}</Link>
                       {!u.active && <span className="tag" data-status="CANCELLED">停用</span>}
                     </li>
                   ))}
@@ -143,7 +143,7 @@ export function UnitAdmin() {
     <>
       <title>{`${unit.name} - KoiKoi`}</title>
       <div className="page-head">
-        <nav aria-label="位置" className="meta"><Link to="/admin/units">單位管理</Link></nav>
+        <nav aria-label="位置" className="meta"><Link to="/manage/units">單位</Link></nav>
         <h1><UnitMark unit={unit} />{unit.name}</h1>
         {!unit.active && <p className="tag" data-status="CANCELLED">停用</p>}
       </div>

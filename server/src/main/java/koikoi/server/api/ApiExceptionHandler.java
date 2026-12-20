@@ -6,6 +6,7 @@ import org.springframework.http.ProblemDetail;
 import org.springframework.http.converter.HttpMessageNotReadableException;
 import org.springframework.web.bind.annotation.ExceptionHandler;
 import org.springframework.web.bind.annotation.RestControllerAdvice;
+import org.springframework.web.method.annotation.MethodArgumentTypeMismatchException;
 
 import koikoi.core.exception.AlreadyCheckedInException;
 import koikoi.core.exception.CsvImportException;
@@ -45,6 +46,12 @@ public class ApiExceptionHandler {
     @ExceptionHandler(HttpMessageNotReadableException.class)
     public ProblemDetail handle(HttpMessageNotReadableException e) {
         return ProblemDetail.forStatusAndDetail(HttpStatus.UNPROCESSABLE_CONTENT, "資料格式不正確，請檢查後再送出");
+    }
+
+    /** 查詢參數型別不對（例如不存在的活動分類）。 */
+    @ExceptionHandler(MethodArgumentTypeMismatchException.class)
+    public ProblemDetail handle(MethodArgumentTypeMismatchException e) {
+        return ProblemDetail.forStatusAndDetail(HttpStatus.BAD_REQUEST, "參數格式不正確");
     }
 
     private static HttpStatus statusOf(KoiKoiException e) {

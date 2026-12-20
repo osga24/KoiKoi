@@ -42,6 +42,13 @@ public class Event implements Registerable {
     private int capacity;
     private BigDecimal creditHours;
     private String imageId;
+    private String bannerId;
+    /** null 表示用單位代表色。 */
+    private String coverColor;
+    private CoverLayout coverLayout;
+    /** null 表示公開活動。 */
+    private String inviteCode;
+    private EventCategory category;
     private boolean cancelled;
     private final String createdBy;
     private final LocalDateTime createdAt;
@@ -137,6 +144,19 @@ public class Event implements Registerable {
         Registration registration = new Registration(this, student, now);
         registrations.add(registration);
         return registration;
+    }
+
+    /** 私人活動要輸入邀請碼才能報名，不分大小寫。 */
+    public void requireInvite(String code) {
+        if (inviteCode == null) {
+            return;
+        }
+        if (code == null || code.isBlank()) {
+            throw new RegistrationException("請輸入邀請碼");
+        }
+        if (!inviteCode.equalsIgnoreCase(code.strip())) {
+            throw new RegistrationException("邀請碼不正確");
+        }
     }
 
     @Override
@@ -235,6 +255,14 @@ public class Event implements Registerable {
                 || hours.remainder(HALF).signum() != 0)) {
             throw new ValidationException("認證時數以 0.5 小時為單位，最多 24");
         }
+        String color = d.coverColor();
+        if (color != null && !color.isBlank() && !Unit.COLOR.matcher(color).matches()) {
+            throw new ValidationException("封面顏色格式不正確");
+        }
+        String code = d.inviteCode();
+        if (code != null && !code.isBlank() && (length(code.strip()) < 4 || length(code.strip()) > 20)) {
+            throw new ValidationException("邀請碼需 4 到 20 字");
+        }
     }
 
     private static int length(String s) {
@@ -250,10 +278,16 @@ public class Event implements Registerable {
         capacity = d.capacity();
         creditHours = d.creditHours();
         imageId = d.imageId();
+        bannerId = d.bannerId();
+        coverColor = d.coverColor() == null || d.coverColor().isBlank() ? null : d.coverColor().toLowerCase();
+        coverLayout = d.coverLayout() == null ? CoverLayout.SPLIT : d.coverLayout();
+        inviteCode = d.inviteCode() == null || d.inviteCode().isBlank() ? null : d.inviteCode().strip();
+        category = d.category() == null ? EventCategory.OTHER : d.category();
     }
 
     public EventDetails getDetails() {
-        return new EventDetails(title, description, location, startTime, endTime, capacity, creditHours, imageId);
+        return new EventDetails(title, description, location, startTime, endTime, capacity, creditHours, imageId,
+                bannerId, coverColor, coverLayout, inviteCode, category);
     }
 
     public String getId() {
@@ -296,6 +330,34 @@ public class Event implements Registerable {
     /** 可能為 null（沒有圖片）。 */
     public String getImageId() {
         return imageId;
+    }
+
+    /** 可能為 null（沒有橫幅）。 */
+    public String getBannerId() {
+        return bannerId;
+    }
+
+    /** 可能為 null（用單位代表色）。 */
+    public String getCoverColor() {
+        return coverColor;
+    }
+
+    public CoverLayout getCoverLayout() {
+        return coverLayout;
+    }
+
+    public EventCategory getCategory() {
+        return category;
+    }
+
+    /** 私人活動：不出現在活動列表，報名要輸入邀請碼。 */
+    public boolean isInviteOnly() {
+        return inviteCode != null;
+    }
+
+    /** 可能為 null（公開活動）。只給主辦者看。 */
+    public String getInviteCode() {
+        return inviteCode;
     }
 
     public boolean isCancelled() {

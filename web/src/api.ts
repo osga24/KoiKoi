@@ -8,15 +8,20 @@ export type EventStatus = "CANCELLED" | "ENDED" | "ONGOING" | "FULL" | "OPEN";
 export type EventSummary = {
   id: string; title: string; unit: UnitRef; location: string; startTime: string; endTime: string;
   capacity: number; registered: number; checkedIn: number; remaining: number; creditHours: number | null;
-  status: EventStatus; statusLabel: string;
+  inviteOnly: boolean; status: EventStatus; statusLabel: string; category: string; categoryLabel: string;
+  imageId: string | null; coverColor: string | null;
 };
+export type Category = { id: string; label: string };
+export type Announcement = { id: string; unit: UnitRef; title: string; body: string; showUntil: string; createdAt: string };
+export type CoverLayout = "SPLIT" | "POSTER" | "CENTER";
 export type EventDetail = EventSummary & {
-  description: string; imageId: string | null; canManage: boolean; canRegister: boolean; canCancel: boolean;
+  description: string; bannerId: string | null; coverLayout: CoverLayout; inviteCode: string | null; canManage: boolean; canRegister: boolean; canCancel: boolean;
   registration: { active: boolean; registeredAt: string; checkedInAt: string | null } | null;
 };
 export type MenuItem = { key: "EXPLORE" | "MY_EVENTS" | "MANAGE" | "PROFILE"; label: string; path: string };
 export type Me = {
   id: string; email: string; name: string | null; studentId: string | null;
+  avatarId: string | null; bio: string; publicProfile: boolean;
   needsWelcome: boolean; admin: boolean; menu: MenuItem[];
 };
 export type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null };
@@ -25,9 +30,10 @@ export type Profile = {
   semesters: { semester: string; count: number; hours: number; events: ProfileEvent[] }[];
   absent: ProfileEvent[];
 };
-export type CheckInResult = { name: string; studentId: string; checkedInAt: string; checkedIn: number; registered: number };
+export type PublicProfile = Omit<Profile, "absent"> & { id: string; name: string; avatarId: string | null; bio: string };
+export type CheckInResult = { name: string; studentId: string; avatarId: string | null; checkedInAt: string; checkedIn: number; registered: number };
 export type Guest = {
-  userId: string; studentId: string; name: string; email: string; registeredAt: string;
+  userId: string; studentId: string; name: string; avatarId: string | null; email: string; registeredAt: string;
   checkedInAt: string | null; checkInType: "QR" | "MANUAL" | null; checkInLabel: string | null;
 };
 export type Problem = { status: number; detail: string; code?: string; errors?: string[]; result?: CheckInResult };
@@ -62,10 +68,10 @@ export async function api<T = void>(path: string, init: { method?: string; body?
     throw new ApiError(0, { status: 0, detail: "連不上伺服器，請檢查網路後再試一次" });
   }
   if (res.ok) return (res.status === 204 ? undefined : await res.json()) as T;
-  const problem: Problem = res.headers.get("Content-Type")?.includes("json")
-    ? await res.json()
-    : { status: res.status, detail: res.status === 401 ? "請先登入" : "伺服器發生錯誤，請稍後再試" };
-  throw new ApiError(res.status, { ...problem, status: res.status });
+  const problem: Partial<Problem> = res.headers.get("Content-Type")?.includes("json") ? await res.json() : {};
+  // 沒預料到的錯誤（500 等）回應裡沒有 detail，畫面不能因此什麼都不顯示
+  const detail = problem.detail ?? (res.status === 401 ? "請先登入" : "伺服器發生錯誤，請稍後再試");
+  throw new ApiError(res.status, { ...problem, status: res.status, detail });
 }
 
 export const getSession = () => api<{ user: Me | null }>("/api/session");

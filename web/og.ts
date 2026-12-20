@@ -3,7 +3,9 @@ export const W = 1200;
 export const H = 630;
 export const EVENT_PAGE = /^\/events\/([A-Za-z0-9]{1,32})\/?$/;
 
-export type Ev = { id: string; title: string; unit: { name: string; color: string }; location: string; startTime: string; endTime: string; imageId?: string | null };
+export type Ev = { id: string; title: string; unit: { name: string; color: string }; location: string; startTime: string; endTime: string; imageId?: string | null; bannerId?: string | null;
+  coverColor?: string | null; coverLayout?: string | null;
+};
 
 // 後端給台北時間、不帶時區；當成 UTC 解析再用 UTC 格式化，結果和主機時區無關
 const dayFmt = new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", weekday: "short", timeZone: "UTC" });
@@ -37,7 +39,8 @@ export function withOg(html: string, e: Ev, origin: string) {
     `<meta property="og:title" content="${escape(e.title)}" />`,
     `<meta property="og:description" content="${escape(description)}" />`,
     `<meta property="og:url" content="${escape(`${origin}/events/${e.id}`)}" />`,
-    `<meta property="og:image" content="${escape(`${origin}/covers/${e.id}.png`)}" />`,
+    // 橫幅上傳時已裁成 W×H
+    `<meta property="og:image" content="${escape(e.bannerId ? `${origin}/api/images/${e.bannerId}` : `${origin}/covers/${e.id}.png`)}" />`,
     `<meta property="og:image:width" content="${W}" />`,
     `<meta property="og:image:height" content="${H}" />`,
     `<meta name="twitter:card" content="summary_large_image" />`,

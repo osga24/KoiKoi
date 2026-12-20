@@ -18,6 +18,9 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 import koikoi.core.event.CheckInType;
+import koikoi.core.event.CoverLayout;
+import koikoi.core.event.Event;
+import koikoi.core.event.EventCategory;
 import koikoi.core.event.EventDetails;
 import koikoi.core.event.Registration;
 import koikoi.core.exception.ValidationException;
@@ -27,7 +30,6 @@ import koikoi.core.user.Action;
 import koikoi.core.user.User;
 import koikoi.server.ai.AiApi.ImageRef;
 import koikoi.server.ai.Images;
-import koikoi.server.ai.Images.Image;
 import koikoi.server.api.BrowseApi.EventDetail;
 import koikoi.server.api.BrowseApi.UnitEvents;
 
@@ -56,12 +58,15 @@ public class ManageApi {
     @PostMapping("/events")
     public EventDetail create(User me, @RequestBody EventInput input) {
         requireImage(me, input.imageId(), null);
+        requireImage(me, input.bannerId(), null);
         return detail(me, events.create(me, input.unitId(), input.details()).getId());
     }
 
     @PutMapping("/events/{eventId}")
     public EventDetail edit(User me, @PathVariable String eventId, @RequestBody EventInput input) {
-        requireImage(me, input.imageId(), events.find(eventId).getImageId());
+        Event current = events.find(eventId);
+        requireImage(me, input.imageId(), current.getImageId());
+        requireImage(me, input.bannerId(), current.getBannerId());
         events.edit(me, eventId, input.details());
         return detail(me, eventId);
     }
@@ -77,12 +82,7 @@ public class ManageApi {
     public ImageRef upload(User me, @RequestParam String unitId, InputStream body) throws IOException {
         me.require(Action.EDIT_EVENT, units.find(unitId));
         images.requireQuota(me.getId());
-        // 多讀 1 byte 就知道有沒有超過上限，不會把過大的檔案整個讀進記憶體
-        Image image = Images.of(body.readNBytes(Images.MAX_BYTES + 1));
-        if (image == null) {
-            throw new ValidationException("只能上傳 5 MB 以內的 JPEG 或 PNG 圖片");
-        }
-        return new ImageRef(images.save(me.getId(), image));
+        return new ImageRef(images.save(me.getId(), Images.read(body)));
     }
 
     @GetMapping("/events/{eventId}/guests")
@@ -102,13 +102,19 @@ public class ManageApi {
         return EventDetail.of(events.view(me, eventId), LocalDateTime.now(clock));
     }
 
-    /** 建立時帶 {@code unitId}；編輯時忽略。{@code imageId} 為 null 表示沒有圖片。 */
+    /**
+     * 建立時帶 {@code unitId}；編輯時忽略。{@code imageId} 為 null 表示沒有圖片，
+     * {@code bannerId} 為 null 表示沒有橫幅，{@code coverColor} 為 null 表示用單位代表色，
+     * {@code inviteCode} 為 null 表示公開活動，{@code category} 為 null 表示「其他」。
+     */
     public record EventInput(String unitId, String title, String description, String location,
             LocalDateTime startTime, LocalDateTime endTime, Integer capacity, BigDecimal creditHours,
-            String imageId) {
+            String imageId, String bannerId, String coverColor, CoverLayout coverLayout, String inviteCode,
+            EventCategory category) {
         EventDetails details() {
             return new EventDetails(title, description, location, startTime, endTime,
-                    capacity == null ? 0 : capacity, creditHours, imageId);
+                    capacity == null ? 0 : capacity, creditHours, imageId, bannerId, coverColor,
+                    coverLayout, inviteCode, category);
         }
     }
 
@@ -116,12 +122,12 @@ public class ManageApi {
     }
 
     public record Guest(String userId, String studentId, String name, String email, LocalDateTime registeredAt,
-            LocalDateTime checkedInAt, CheckInType checkInType, String checkInLabel) {
+            LocalDateTime checkedInAt, CheckInType checkInType, String checkInLabel, String avatarId) {
         static Guest of(Registration r) {
             CheckInType type = r.getCheckInType();
             return new Guest(r.getStudent().getId(), r.getStudent().getStudentId(), r.getStudent().getName(),
                     r.getStudent().getEmail(), r.getRegisteredAt(), r.getCheckedInAt(), type,
-                    type == null ? null : type.getLabel());
+                    type == null ? null : type.getLabel(), r.getStudent().getAvatarId());
         }
     }
 }

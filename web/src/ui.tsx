@@ -18,7 +18,7 @@ export const when = (start: string, end: string) => `${day(start)} ${hours(start
 
 // "sv" 的日期格式剛好是 YYYY-MM-DD，用裝置當地時間
 const isoDay = (d: Date) => d.toLocaleDateString("sv");
-function dayLabel(key: string) {
+export function dayLabel(key: string) {
   const now = new Date();
   if (key === isoDay(now)) return "今天";
   if (key === isoDay(new Date(now.getFullYear(), now.getMonth(), now.getDate() + 1))) return "明天";
@@ -31,6 +31,15 @@ export function UnitMark({ unit }: { unit: UnitRef }) {
     <span className="mark" style={{ "--unit": unit.color } as CSSProperties} aria-hidden="true">
       {Array.from(unit.name)[0]}
     </span>
+  );
+}
+
+/** 使用者頭貼；旁邊都有名字，所以不另外念。沒有照片時顯示名字第一個字。 */
+export function Avatar({ name, avatarId, lazy }: { name: string | null; avatarId: string | null; lazy?: boolean }) {
+  return avatarId ? (
+    <img className="avatar" src={`/api/images/${avatarId}`} alt="" width={512} height={512} decoding="async" loading={lazy ? "lazy" : undefined} />
+  ) : (
+    <span className="avatar" aria-hidden="true">{Array.from(name ?? "")[0]}</span>
   );
 }
 
@@ -47,13 +56,13 @@ export function Cal({ at }: { at: string }) {
 
 /** 依日期分組的時間軸；只合併相鄰的同一天，保留後端給的順序。 */
 /** 手機叫出系統分享選單，不支援的瀏覽器改成複製連結。 */
-export function ShareLink({ id, title }: { id: string; title: string }) {
+export function ShareLink({ path, title }: { path: string; title: string }) {
   const [tip, setTip] = useState("");
   const last = useRef("");
   const timer = useRef(0);
 
   async function share() {
-    const url = `${location.origin}/events/${id}`;
+    const url = location.origin + path;
     if (navigator.share) {
       try {
         return await navigator.share({ title, url });
@@ -84,10 +93,17 @@ export function ShareLink({ id, title }: { id: string; title: string }) {
 }
 
 // 封面服務沒開時不留破圖
-export const Cover = ({ id, className, lazy }: { id: string; className: string; lazy?: boolean }) => (
+export const Cover = ({ id, className }: { id: string; className: string }) => (
   <img className={className} src={`/covers/${id}.png`} alt="" width={1200} height={630}
-    loading={lazy ? "lazy" : undefined} fetchPriority={lazy ? undefined : "high"} decoding="async" onError={(e) => { e.currentTarget.hidden = true; }} />
+    fetchPriority="high" decoding="async" onError={(e) => { e.currentTarget.hidden = true; }} />
 );
+
+// 列表縮圖：有圖示用圖示，沒有就用封面顏色配標題第一個字（和 cover.ts 的 glyph 一樣）
+export const Thumb = ({ e }: { e: EventSummary }) => e.imageId
+  ? <img className="thumb" src={`/api/images/${e.imageId}`} alt="" width={640} height={640} loading="lazy" decoding="async" />
+  : <span className="thumb mark" style={{ "--unit": e.coverColor ?? e.unit.color } as CSSProperties} aria-hidden="true">
+    {e.title.match(/[\p{L}\p{N}]/u)?.[0] ?? "K"}
+  </span>;
 
 export function EventList({ events, empty, to = (e) => `/events/${e.id}`, note, showUnit = true }: {
   events: EventSummary[];
@@ -122,7 +138,7 @@ export function EventList({ events, empty, to = (e) => `/events/${e.id}`, note, 
                   <p className="meta line"><Icon name="pin" />{e.location}</p>
                   <p className="note">{note ? note(e) : <Status e={e} />}</p>
                 </div>
-                <Cover id={e.id} className="thumb" lazy />
+                <Thumb e={e} />
               </li>
             ))}
           </ul>

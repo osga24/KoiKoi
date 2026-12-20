@@ -23,6 +23,7 @@ import org.junit.jupiter.api.Test;
 
 import koikoi.core.event.CheckInType;
 import koikoi.core.event.Event;
+import koikoi.core.event.EventCategory;
 import koikoi.core.event.EventDetails;
 import koikoi.core.event.EventView;
 import koikoi.core.event.Registration;
@@ -30,6 +31,7 @@ import koikoi.core.event.RegistrationStatus;
 import koikoi.core.exception.DataAccessException;
 import koikoi.core.exception.EventFullException;
 import koikoi.core.exception.PermissionDeniedException;
+import koikoi.core.exception.RegistrationException;
 import koikoi.core.exception.ValidationException;
 import koikoi.core.notify.Notification;
 import koikoi.core.repository.TransactionRunner;
@@ -69,19 +71,19 @@ class EventServiceTest {
     @Test
     void onlyStudentsMayRegister() {
         Staff staff = organizerOf(staff("U2", "office"), club);
-        assertThrows(PermissionDeniedException.class, () -> service.register(staff, event.getId()));
+        assertThrows(PermissionDeniedException.class, () -> service.register(staff, event.getId(), null));
     }
 
     @Test
     void welcomeRequiredBeforeRegistering() {
         Student fresh = new Student("U3", "b11234569@yuntech.edu.tw", "B11234569", null, null, T0);
-        assertThrows(ValidationException.class, () -> service.register(fresh, event.getId()));
+        assertThrows(ValidationException.class, () -> service.register(fresh, event.getId(), null));
     }
 
     @Test
     void registerAndCancelArePersisted() {
-        service.register(alice, event.getId());
-        assertThrows(EventFullException.class, () -> service.register(student("U2", "B11234568"), event.getId()));
+        service.register(alice, event.getId(), null);
+        assertThrows(EventFullException.class, () -> service.register(bob, event.getId(), null));
 
         service.cancelRegistration(alice, event.getId());
 
@@ -102,7 +104,7 @@ class EventServiceTest {
 
     @Test
     void exportGuestsIsAudited() {
-        service.register(alice, event.getId());
+        service.register(alice, event.getId(), null);
         ByteArrayOutputStream out = new ByteArrayOutputStream();
 
         service.exportGuests(organizer, event.getId(), out);
@@ -123,7 +125,7 @@ class EventServiceTest {
         Student fresh = new Student("U3", "b11234569@yuntech.edu.tw", "B11234569", null, null, T0);
         assertFalse(service.view(fresh, event.getId()).canRegister());
 
-        service.register(alice, event.getId());
+        service.register(alice, event.getId(), null);
         EventView registered = service.view(alice, event.getId());
         assertTrue(registered.registration().isActive() && registered.canCancel() && !registered.canRegister());
         // 額滿時其他學生不能報名
@@ -134,7 +136,7 @@ class EventServiceTest {
         assertFalse(cancelled.registration().isActive() || cancelled.canCancel());
         assertTrue(cancelled.canRegister());
 
-        service.register(alice, event.getId());
+        service.register(alice, event.getId(), null);
         clock.advance(Duration.ofDays(1));
         assertFalse(service.view(alice, event.getId()).canCancel());
     }
@@ -143,8 +145,8 @@ class EventServiceTest {
     void myEventsKeepsCheckedInUntilTheEventEnds() {
         Event other = service.create(organizer, "D1", details(T0.plusDays(2), 5));
         Event dropped = service.create(organizer, "D1", details(T0.plusDays(3), 5));
-        service.register(alice, other.getId());
-        service.register(alice, dropped.getId());
+        service.register(alice, other.getId(), null);
+        service.register(alice, dropped.getId(), null);
         service.cancelRegistration(alice, dropped.getId());
         registrations.save(new Registration(event, alice, RegistrationStatus.REGISTERED, T0, null,
                 T0.plusDays(1), CheckInType.MANUAL, organizer));
@@ -163,14 +165,26 @@ class EventServiceTest {
 
     @Test
     void blankUnitFilterMeansAnyUnit() {
-        assertEquals(1, service.search(null, " ", null, null).size());
+        assertEquals(1, service.search(null, " ", null, null, null).size());
+    }
+
+    @Test
+    void searchFiltersByCategory() {
+        Event talk = service.create(organizer, "D1", new EventDetails("職涯講座", "說明", "EN101", T0.plusDays(2),
+                T0.plusDays(2).plusHours(2), 5, null, null, null, null, null, null, EventCategory.LECTURE));
+
+        assertEquals(EventCategory.OTHER, event.getCategory());
+        assertEquals(List.of(talk.getId()), ids(service.search(null, null, EventCategory.LECTURE, null, null)));
+        assertEquals(List.of(event.getId()), ids(service.search(null, null, EventCategory.OTHER, null, null)));
+        assertEquals(2, service.search(null, null, null, null, null).size());
+        assertTrue(service.search("職涯", null, EventCategory.SPORTS, null, null).isEmpty());
     }
 
     @Test
     void movingTheTimeNotifiesRegisteredStudents() {
         Event party = service.create(organizer, "D1", details(T0.plusDays(1), 5));
-        service.register(alice, party.getId());
-        service.register(bob, party.getId());
+        service.register(alice, party.getId(), null);
+        service.register(bob, party.getId(), null);
         LocalDateTime start = LocalDateTime.of(2026, 12, 22, 14, 30);
 
         service.edit(organizer, party.getId(), details("社課", start, start.plusHours(2), 5, null));
@@ -185,7 +199,7 @@ class EventServiceTest {
     @Test
     void movingTheLocationNotifies() {
         Event party = service.create(organizer, "D1", details(T0.plusDays(1), 5));
-        service.register(alice, party.getId());
+        service.register(alice, party.getId(), null);
 
         service.edit(organizer, party.getId(), withLocation(party, "活動中心"));
 
@@ -197,10 +211,10 @@ class EventServiceTest {
     @Test
     void editingOnlyTheDescriptionNotifiesNobody() {
         Event party = service.create(organizer, "D1", details(T0.plusDays(1), 5));
-        service.register(alice, party.getId());
+        service.register(alice, party.getId(), null);
 
         service.edit(organizer, party.getId(), new EventDetails("社課", "改了說明", "EN101", party.getStartTime(),
-                party.getEndTime(), 5, null, null));
+                party.getEndTime(), 5, null, null, null, null, null, null, null));
 
         assertEquals("改了說明", service.find(party.getId()).getDescription());
         assertTrue(notifications.sent.isEmpty());
@@ -209,8 +223,8 @@ class EventServiceTest {
     @Test
     void cancellingNotifiesOnlyActiveRegistrations() {
         Event party = service.create(organizer, "D1", details(T0.plusDays(1), 5));
-        service.register(alice, party.getId());
-        service.register(bob, party.getId());
+        service.register(alice, party.getId(), null);
+        service.register(bob, party.getId(), null);
         service.cancelRegistration(bob, party.getId());
 
         service.cancelEvent(organizer, party.getId());
@@ -223,7 +237,7 @@ class EventServiceTest {
     @Test
     void rejectedChangesNotifyNobodyAndChangeNothing() {
         Event party = service.create(organizer, "D1", details(T0.plusDays(1), 5));
-        service.register(alice, party.getId());
+        service.register(alice, party.getId(), null);
         clock.advance(Duration.ofDays(1));
 
         assertThrows(ValidationException.class,
@@ -249,7 +263,7 @@ class EventServiceTest {
     @Test
     void failedCommitNotifiesNobody() {
         Event party = service.create(organizer, "D1", details(T0.plusDays(1), 5));
-        service.register(alice, party.getId());
+        service.register(alice, party.getId(), null);
         EventService failing = new EventService(events, units, registrations, new TransactionRunner() {
             @Override
             public <T> T inTransaction(Supplier<T> work) {
@@ -265,8 +279,53 @@ class EventServiceTest {
         assertTrue(notifications.sent.isEmpty());
     }
 
+    private Event privateEvent() {
+        return service.create(organizer, "D1", new EventDetails("CPR 課程", "說明", "EN101", T0.plusDays(2),
+                T0.plusDays(2).plusHours(2), 5, null, null, null, null, null, "CPR2026", null));
+    }
+
+    @Test
+    void privateEventsOnlyListedForTheUnit() {
+        Event hidden = privateEvent();
+
+        assertEquals(List.of(event.getId()), ids(service.upcoming()));
+        assertTrue(service.search("CPR", null, null, null, null).isEmpty());
+        assertEquals(List.of(event.getId()), ids(service.publicEventsOf(club)));
+        assertEquals(List.of(event.getId(), hidden.getId()), ids(service.eventsOf(club)));
+    }
+
+    @Test
+    void registeringPrivateEventChecksTheCode() {
+        Event hidden = privateEvent();
+
+        assertThrows(RegistrationException.class, () -> service.register(alice, hidden.getId(), "WRONG1"));
+        assertTrue(registrations.findByStudent(alice).isEmpty());
+
+        assertTrue(service.register(alice, hidden.getId(), "cpr2026").isActive());
+        assertEquals(1, service.find(hidden.getId()).registeredCount());
+    }
+
+    @Test
+    void publicParticipationLeavesOutPrivateEvents() {
+        Event hidden = privateEvent();
+        for (Event e : List.of(event, hidden)) {
+            registrations.save(new Registration(e, alice, RegistrationStatus.REGISTERED, T0, null,
+                    e.getStartTime(), CheckInType.MANUAL, organizer));
+        }
+
+        assertEquals(2, service.participation(alice).totalCount());
+        assertEquals(List.of(event.getId()), service.publicParticipation(alice).attended().stream()
+                .map(r -> r.getEvent().getId()).toList());
+    }
+
+    private static List<String> ids(List<Event> list) {
+        return list.stream().map(Event::getId).toList();
+    }
+
     private static EventDetails withLocation(Event event, String location) {
         return new EventDetails(event.getTitle(), event.getDescription(), location, event.getStartTime(),
-                event.getEndTime(), event.getCapacity(), event.getCreditHours(), event.getImageId());
+                event.getEndTime(), event.getCapacity(), event.getCreditHours(), event.getImageId(),
+                event.getBannerId(), event.getCoverColor(), event.getCoverLayout(), event.getInviteCode(),
+                event.getCategory());
     }
 }

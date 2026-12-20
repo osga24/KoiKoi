@@ -17,6 +17,7 @@
     "marked": "^18.4.2",
     "react": "^19.3.1",
     "react-dom": "^19.3.1",
+    "react-easy-crop": "^6.2.5",
     "react-router": "^8.5.5",
     "takumi-js": "^2.23.2",
     "uqr": "^0.1.3"

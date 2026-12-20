@@ -4,6 +4,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDate;
 import java.time.LocalDateTime;
+import java.util.Arrays;
 import java.util.List;
 
 import org.springframework.format.annotation.DateTimeFormat;
@@ -15,7 +16,9 @@ import org.springframework.web.bind.annotation.RestController;
 
 import com.fasterxml.jackson.annotation.JsonUnwrapped;
 
+import koikoi.core.event.CoverLayout;
 import koikoi.core.event.Event;
+import koikoi.core.event.EventCategory;
 import koikoi.core.event.EventStatus;
 import koikoi.core.event.EventView;
 import koikoi.core.event.Registration;
@@ -42,10 +45,16 @@ public class BrowseApi {
     @GetMapping("/events")
     public List<EventSummary> events(@RequestParam(required = false) String q,
             @RequestParam(required = false) String unitId,
+            @RequestParam(required = false) EventCategory category,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate from,
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         LocalDateTime now = LocalDateTime.now(clock);
-        return events.search(q, unitId, from, to).stream().map(e -> EventSummary.of(e, now)).toList();
+        return events.search(q, unitId, category, from, to).stream().map(e -> EventSummary.of(e, now)).toList();
+    }
+
+    @GetMapping("/categories")
+    public List<CategoryInfo> categories() {
+        return Arrays.stream(EventCategory.values()).map(c -> new CategoryInfo(c, c.getLabel())).toList();
     }
 
     @GetMapping("/events/{eventId}")
@@ -61,7 +70,7 @@ public class BrowseApi {
     @GetMapping("/units/{unitId}")
     public UnitEvents unit(@PathVariable String unitId) {
         Unit unit = units.find(unitId);
-        return UnitEvents.of(unit, events.eventsOf(unit), LocalDateTime.now(clock));
+        return UnitEvents.of(unit, events.publicEventsOf(unit), LocalDateTime.now(clock));
     }
 
     public record UnitRef(String id, String name, String color) {
@@ -80,21 +89,29 @@ public class BrowseApi {
 
     public record EventSummary(String id, String title, UnitRef unit, String location, LocalDateTime startTime,
             LocalDateTime endTime, int capacity, int registered, int checkedIn, int remaining,
-            BigDecimal creditHours, EventStatus status, String statusLabel) {
+            BigDecimal creditHours, boolean inviteOnly, EventStatus status, String statusLabel,
+            EventCategory category, String categoryLabel, String imageId, String coverColor) {
         static EventSummary of(Event e, LocalDateTime now) {
             EventStatus status = e.statusAt(now);
             return new EventSummary(e.getId(), e.getTitle(), UnitRef.of(e.getUnit()), e.getLocation(),
                     e.getStartTime(), e.getEndTime(), e.getCapacity(), e.registeredCount(), e.checkedInCount(),
-                    e.remainingSeats(), e.getCreditHours(), status, status.getLabel());
+                    e.remainingSeats(), e.getCreditHours(), e.isInviteOnly(), status, status.getLabel(),
+                    e.getCategory(), e.getCategory().getLabel(), e.getImageId(), e.getCoverColor());
         }
     }
 
-    public record EventDetail(@JsonUnwrapped EventSummary summary, String description, String imageId,
-            boolean canManage, MyRegistration registration, boolean canRegister, boolean canCancel) {
+    public record CategoryInfo(EventCategory id, String label) {
+    }
+
+    /** {@code inviteCode} 只給主辦者，其他人是 null。 */
+    public record EventDetail(@JsonUnwrapped EventSummary summary, String description, String bannerId,
+            CoverLayout coverLayout, String inviteCode, boolean canManage, MyRegistration registration,
+            boolean canRegister, boolean canCancel) {
         static EventDetail of(EventView v, LocalDateTime now) {
             Registration r = v.registration();
             return new EventDetail(EventSummary.of(v.event(), now), v.event().getDescription(),
-                    v.event().getImageId(), v.canManage(),
+                    v.event().getBannerId(), v.event().getCoverLayout(),
+                    v.canManage() ? v.event().getInviteCode() : null, v.canManage(),
                     r == null ? null : new MyRegistration(r.isActive(), r.getRegisteredAt(), r.getCheckedInAt()),
                     v.canRegister(), v.canCancel());
         }

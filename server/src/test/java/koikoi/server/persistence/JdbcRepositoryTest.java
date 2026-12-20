@@ -4,6 +4,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
 import java.math.BigDecimal;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
@@ -22,14 +23,18 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.context.annotation.Import;
 import org.springframework.jdbc.core.simple.JdbcClient;
 
+import koikoi.core.announcement.Announcement;
 import koikoi.core.audit.AuditLog;
 import koikoi.core.checkin.Ticket;
 import koikoi.core.event.CheckInType;
+import koikoi.core.event.CoverLayout;
 import koikoi.core.event.Event;
+import koikoi.core.event.EventCategory;
 import koikoi.core.event.EventDetails;
 import koikoi.core.event.Registration;
 import koikoi.core.event.RegistrationStatus;
 import koikoi.core.exception.EventFullException;
+import koikoi.core.repository.AnnouncementRepository;
 import koikoi.core.repository.EventRepository;
 import koikoi.core.repository.MemberRepository;
 import koikoi.core.repository.RegistrationRepository;
@@ -63,6 +68,8 @@ class JdbcRepositoryTest {
     @Autowired
     TicketRepository tickets;
     @Autowired
+    AnnouncementRepository announcements;
+    @Autowired
     TransactionRunner tx;
     @Autowired
     AuditLog audit;
@@ -73,7 +80,7 @@ class JdbcRepositoryTest {
 
     @Test
     void flywayAppliesSchema() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("7");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -96,6 +103,13 @@ class JdbcRepositoryTest {
         assertThat(again.getName()).isEqualTo("王小明");
         assertThat(again.getConsentAt()).isEqualTo(NOW);
         assertThat(again.getCreatedAt()).isEqualTo(NOW);
+        assertThat(again.getBio()).isEmpty();
+        assertThat(again.isPublicProfile()).isFalse();
+
+        again.editProfile("王小明", "吉他社", true);
+        users.save(again);
+        assertThat(users.findById(id).orElseThrow()).returns("吉他社", User::getBio)
+                .returns(true, User::isPublicProfile).returns(null, User::getAvatarId);
 
         Staff staff = staff();
         assertThat(users.findById(staff.getId()).orElseThrow()).isInstanceOf(Staff.class);
@@ -177,19 +191,29 @@ class JdbcRepositoryTest {
     }
 
     @Test
-    void eventImageIdRoundTrips() {
+    void eventImageAndInviteCodeRoundTrip() {
         Staff organizer = staff();
-        jdbc.sql("INSERT INTO images (id, created_by, created_at, content_type, content)"
-                + " VALUES ('IMG-ROUND-TRIP', ?, now(), 'image/png', ?)").params(organizer.getId(), new byte[] {1})
-                .update();
+        jdbc.sql("INSERT INTO images (id, created_by, created_at, content_type, content) VALUES"
+                + " ('IMG-ROUND-TRIP', :by, now(), 'image/png', :png),"
+                + " ('BAN-ROUND-TRIP', :by, now(), 'image/png', :png)")
+                .param("by", organizer.getId()).param("png", new byte[] {1}).update();
         Event event = event(unit(), organizer, 10, NOW.plusDays(1));
         assertThat(events.findById(event.getId()).orElseThrow().getImageId()).isNull();
+        assertThat(events.findById(event.getId()).orElseThrow().getCoverLayout()).isEqualTo(CoverLayout.SPLIT);
+        assertThat(events.findById(event.getId()).orElseThrow().getCategory()).isEqualTo(EventCategory.OTHER);
 
         event.edit(new EventDetails("測試活動", "", "活動中心", event.getStartTime(), event.getEndTime(), 10, null,
-                "IMG-ROUND-TRIP"), NOW);
+                "IMG-ROUND-TRIP", "BAN-ROUND-TRIP", "#AA3366", CoverLayout.POSTER, "CPR2026", EventCategory.SPORTS),
+                NOW);
         events.save(event);
 
-        assertThat(events.findById(event.getId()).orElseThrow().getImageId()).isEqualTo("IMG-ROUND-TRIP");
+        Event loaded = events.findById(event.getId()).orElseThrow();
+        assertThat(loaded.getImageId()).isEqualTo("IMG-ROUND-TRIP");
+        assertThat(loaded.getBannerId()).isEqualTo("BAN-ROUND-TRIP");
+        assertThat(loaded.getCoverColor()).isEqualTo("#aa3366");
+        assertThat(loaded.getCoverLayout()).isEqualTo(CoverLayout.POSTER);
+        assertThat(loaded.getInviteCode()).isEqualTo("CPR2026");
+        assertThat(loaded.getCategory()).isEqualTo(EventCategory.SPORTS);
     }
 
     @Test
@@ -287,6 +311,32 @@ class JdbcRepositoryTest {
     }
 
     @Test
+    void announcementSaveFindAndDelete() {
+        Unit unit = unit();
+        Staff organizer = staff();
+        LocalDate today = NOW.toLocalDate();
+        Announcement expired = new Announcement(announcements.nextId(), unit, "過期", "", today.minusDays(1),
+                organizer.getId(), NOW.minusDays(3));
+        Announcement older = new Announcement(announcements.nextId(), unit, "較早", "內容", today,
+                organizer.getId(), NOW.minusHours(1));
+        Announcement newer = new Announcement(announcements.nextId(), unit, "較新", "", today.plusDays(7),
+                organizer.getId(), NOW);
+        List.of(expired, older, newer).forEach(announcements::save);
+
+        assertThat(older.getId()).matches("A\\d+");
+        Announcement loaded = announcements.findById(older.getId()).orElseThrow();
+        assertThat(loaded).returns("較早", Announcement::getTitle).returns("內容", Announcement::getBody)
+                .returns(today, Announcement::getShowUntil).returns(organizer.getId(), Announcement::getCreatedBy)
+                .returns(NOW.minusHours(1), Announcement::getCreatedAt);
+        assertThat(loaded.getUnit().getName()).isEqualTo(unit.getName());
+        assertThat(announcements.findShownOn(today)).extracting(Announcement::getId)
+                .containsSubsequence(newer.getId(), older.getId()).doesNotContain(expired.getId());
+
+        announcements.delete(older.getId());
+        assertThat(announcements.findById(older.getId())).isEmpty();
+    }
+
+    @Test
     void auditAppendsRow() {
         Staff actor = staff();
         audit.append(actor, "TEST_ACTION", "E1", "說明");
@@ -379,7 +429,8 @@ class JdbcRepositoryTest {
     /** 用載入用的建構子，才能建立已經開始的活動。 */
     private Event event(Unit unit, User creator, int capacity, LocalDateTime start) {
         Event event = new Event(events.nextId(), unit, new EventDetails("測試活動", "", "活動中心",
-                start, start.plusHours(2), capacity, new BigDecimal("1.5"), null), false, creator.getId(), NOW, NOW, 0, 0);
+                start, start.plusHours(2), capacity, new BigDecimal("1.5"), null, null, null, null, null, null), false,
+                creator.getId(), NOW, NOW, 0, 0);
         events.save(event);
         return event;
     }

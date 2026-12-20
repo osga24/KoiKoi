@@ -68,11 +68,11 @@ public class CheckInApi {
 
     /** 成功時顯示姓名與學號，以及目前報到人數 / 報名人數。 */
     public record CheckInResult(String name, String studentId, LocalDateTime checkedInAt, int checkedIn,
-            int registered) {
+            int registered, String avatarId) {
         static CheckInResult of(Registration r) {
             Event event = r.getEvent();
             return new CheckInResult(r.getStudent().getName(), r.getStudent().getStudentId(), r.getCheckedInAt(),
-                    event.checkedInCount(), event.registeredCount());
+                    event.checkedInCount(), event.registeredCount(), r.getStudent().getAvatarId());
         }
     }
 }

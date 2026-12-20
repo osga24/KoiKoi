@@ -1,7 +1,7 @@
 import { useEffect, useRef, useState } from "react";
 import { Link, useLoaderData, type LoaderFunctionArgs } from "react-router";
 import { api, ApiError, load, type CheckInResult, type EventDetail } from "../api";
-import { Icon, time } from "../ui";
+import { Avatar, Icon, time } from "../ui";
 
 export const scanLoader = ({ params, request }: LoaderFunctionArgs) => load<EventDetail>(request, `/api/events/${params.id}`);
 
@@ -93,6 +93,7 @@ export function Scan() {
             <strong>{result.detail}</strong>
           ) : (
             <>
+              {result.r.avatarId && <Avatar name={result.r.name} avatarId={result.r.avatarId} />}
               <strong>{result.r.name}</strong>
               <span className="num">{result.r.studentId}</span>
               <span>{result.tone === "ok" ? "報到完成" : `已在 ${time(result.r.checkedInAt)} 報到過`}</span>

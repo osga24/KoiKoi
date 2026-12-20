@@ -11,7 +11,9 @@ import java.util.Optional;
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
 
+import koikoi.core.event.CoverLayout;
 import koikoi.core.event.Event;
+import koikoi.core.event.EventCategory;
 import koikoi.core.event.EventDetails;
 import koikoi.core.repository.EventRepository;
 import koikoi.core.user.Student;
@@ -19,9 +21,7 @@ import koikoi.core.user.Student;
 @Repository
 public class JdbcEventRepository extends JdbcRepository<String, Event> implements EventRepository {
     /** 活動欄位加上單位（unit_ 開頭）與統計數字；報名紀錄另外載入。 */
-    static final String COLUMNS = "events.*, units.name AS unit_name, units.type AS unit_type,"
-            + " units.description AS unit_description, units.color AS unit_color, units.active AS unit_active,"
-            + " units.created_at AS unit_created_at,"
+    static final String COLUMNS = "events.*, " + JdbcUnitRepository.JOINED_COLUMNS + ","
             + " (SELECT count(*) FROM registrations r WHERE r.event_id = events.id AND r.status = 'REGISTERED')"
             + " AS registered_count,"
             + " (SELECT count(*) FROM registrations r WHERE r.event_id = events.id AND r.checked_in_at IS NOT NULL)"
@@ -49,7 +49,10 @@ public class JdbcEventRepository extends JdbcRepository<String, Event> implement
     static Event mapEvent(ResultSet rs) throws SQLException {
         EventDetails details = new EventDetails(rs.getString("title"), rs.getString("description"),
                 rs.getString("location"), time(rs, "start_time"), time(rs, "end_time"),
-                rs.getInt("capacity"), rs.getBigDecimal("credit_hours"), rs.getString("image_id"));
+                rs.getInt("capacity"), rs.getBigDecimal("credit_hours"), rs.getString("image_id"),
+                rs.getString("banner_id"), rs.getString("cover_color"),
+                CoverLayout.valueOf(rs.getString("cover_layout")), rs.getString("invite_code"),
+                EventCategory.valueOf(rs.getString("category")));
         return new Event(rs.getString("id"), JdbcUnitRepository.mapUnit(rs, "unit_"), details,
                 rs.getBoolean("cancelled"), rs.getString("created_by"), time(rs, "created_at"),
                 time(rs, "updated_at"), rs.getInt("registered_count"), rs.getInt("checked_in_count"));
@@ -68,6 +71,11 @@ public class JdbcEventRepository extends JdbcRepository<String, Event> implement
         p.put("capacity", event.getCapacity());
         p.put("credit_hours", event.getCreditHours());
         p.put("image_id", event.getImageId());
+        p.put("banner_id", event.getBannerId());
+        p.put("cover_color", event.getCoverColor());
+        p.put("cover_layout", event.getCoverLayout().name());
+        p.put("invite_code", event.getInviteCode());
+        p.put("category", event.getCategory().name());
         p.put("cancelled", event.isCancelled());
         p.put("created_by", event.getCreatedBy());
         p.put("created_at", time(event.getCreatedAt()));

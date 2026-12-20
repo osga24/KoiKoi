@@ -44,7 +44,7 @@ class CheckInFlowTest extends ApiTestSupport {
         Browser organizer = login("koikoi.flow@yuntech.edu.tw", "社長");
         LocalDateTime start = LocalDateTime.now(clock).plusMinutes(30);
         Event event = events.create(userOf("koikoi.flow@yuntech.edu.tw"), club.getId(),
-                new EventDetails("迎新茶會", "", "活動中心", start, start.plusHours(2), 10, null, null));
+                new EventDetails("迎新茶會", "", "活動中心", start, start.plusHours(2), 10, null, null, null, null, null, null, null));
         String base = "/api/events/" + event.getId();
 
         Browser student = login("z11399001@yuntech.edu.tw", "王小明");

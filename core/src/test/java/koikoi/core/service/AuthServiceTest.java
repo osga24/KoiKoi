@@ -17,6 +17,7 @@ import koikoi.core.auth.IdentityResolver;
 import koikoi.core.auth.OtpStore;
 import koikoi.core.exception.EmailNotAllowedException;
 import koikoi.core.exception.InvalidOtpException;
+import koikoi.core.exception.NotFoundException;
 import koikoi.core.exception.ValidationException;
 import koikoi.core.support.Fixtures;
 import koikoi.core.support.InMemoryMemberRepository;
@@ -140,5 +141,20 @@ class AuthServiceTest {
         auth.completeWelcome(user, " 王小明 ", true);
         assertEquals("王小明", user.getName());
         assertEquals(T0, user.getConsentAt());
+    }
+
+    @Test
+    void publicProfileOnlyWhenOptedIn() {
+        User user = login("b11234567@" + DOMAIN);
+        auth.completeWelcome(user, "王小明", true);
+        assertThrows(NotFoundException.class, () -> auth.publicProfile(user.getId()));
+        assertThrows(NotFoundException.class, () -> auth.publicProfile("U999"));
+
+        auth.updateProfile(user, "王小明", "嗨", true);
+        auth.changeAvatar(user, "IMG1");
+
+        User shown = auth.publicProfile(user.getId());
+        assertEquals("嗨", shown.getBio());
+        assertEquals("IMG1", shown.getAvatarId());
     }
 }

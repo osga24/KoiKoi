@@ -1,32 +1,112 @@
 import { lazy, Suspense, type CSSProperties } from "react";
 import { Form, Link, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { api, failure, type EventDetail, type EventSummary, type Unit } from "../api";
-import { Alert, Cal, Confirm, Cover, EventList, ShareLink, Icon, Submit, UnitMark, day, hours, time, useMe } from "../ui";
+import { api, failure, type Announcement, type Category, type EventDetail, type EventSummary, type Unit } from "../api";
+import { Alert, Cal, Confirm, Cover, EventList, ShareLink, Icon, Status, Submit, Thumb, UnitMark, day, dayLabel, hours, time, useMe } from "../ui";
 import { NotifyButton } from "../push";
 
 export async function exploreLoader({ request }: LoaderFunctionArgs) {
-  const q = new URL(request.url).searchParams.get("q")?.trim() ?? "";
-  const events = await api<EventSummary[]>(`/api/events${q ? `?q=${encodeURIComponent(q)}` : ""}`, { signal: request.signal });
-  return { q, events };
+  const params = new URL(request.url).searchParams;
+  const q = params.get("q")?.trim() ?? "";
+  const category = params.get("category") ?? "";
+  const get = <T,>(path: string) => api<T>(path, { signal: request.signal });
+  // 分類在前端篩，才知道哪些分類有活動；篩選時只看結果，不載公告
+  const [events, categories, news] = await Promise.all([
+    get<EventSummary[]>(`/api/events${q ? `?q=${encodeURIComponent(q)}` : ""}`),
+    get<Category[]>("/api/categories"),
+    q || category ? [] : get<Announcement[]>("/api/announcements"),
+  ]);
+  return { q, category, events, categories, news };
 }
 
+const SOON = 7 * 24 * 3600e3;
+
 export function Explore() {
-  const { q, events } = useLoaderData<typeof exploreLoader>();
+  const { q, category, events, categories, news } = useLoaderData<typeof exploreLoader>();
+  const filtering = !!(q || category);
+  const shown = category ? events.filter((e) => e.category === category) : events;
+  // 列表依開始時間排序，七天內的剛好是開頭一段，其餘留給時間軸
+  const soon = filtering ? [] : events.filter((e) => Date.parse(e.startTime.slice(0, 16)) - Date.now() < SOON).slice(0, 6);
+  const rest = shown.slice(soon.length);
+  const tabs = categories.filter((c) => c.id === category || events.some((e) => e.category === c.id));
+  const href = (c: string) => {
+    const s = new URLSearchParams({ ...(q && { q }), ...(c && { category: c }) }).toString();
+    return s ? `/?${s}` : "/";
+  };
+  const label = categories.find((c) => c.id === category)?.label;
+
   return (
     <>
       <div className="page-head row">
-        <h1>近期活動</h1>
+        <h1>探索</h1>
         <Form role="search" className="search" key={q}>
           <label className="visually-hidden" htmlFor="q">搜尋活動</label>
           <input id="q" name="q" type="search" defaultValue={q} placeholder="搜尋活動" enterKeyHint="search" />
+          {category && <input type="hidden" name="category" value={category} />}
           <button className="btn btn--quiet">搜尋</button>
         </Form>
       </div>
-      <EventList
-        events={events}
-        empty={q ? <p>找不到「{q}」</p> : <p>目前沒有即將舉行的活動</p>}
-      />
+      {tabs.length > 0 && (
+        <nav className="home-cats" aria-label="活動分類">
+          {[{ id: "", label: "全部" }, ...tabs].map((c) => (
+            <Link key={c.id} to={href(c.id)} aria-current={c.id === category ? "page" : undefined} preventScrollReset>{c.label}</Link>
+          ))}
+        </nav>
+      )}
+      {news.length > 0 && (
+        <section className="home-section" aria-labelledby="news">
+          <h2 id="news">公告</h2>
+          <ul className="list home-news">
+            {news.map((a) => <li key={a.id}><News a={a} /></li>)}
+          </ul>
+        </section>
+      )}
+      {soon.length > 0 && (
+        <section className="home-section" aria-labelledby="soon">
+          <h2 id="soon">即將開始</h2>
+          <ul className="home-shelf">
+            {soon.map((e) => (
+              <li key={e.id} className="home-pick" data-status={e.status} style={{ "--unit": e.unit.color } as CSSProperties}>
+                <Thumb e={e} />
+                <p className="meta num line">
+                  {e.status === "ONGOING" ? <Status e={e} /> : <>{dayLabel(e.startTime.slice(0, 10))} {time(e.startTime)}</>}
+                  {e.status === "FULL" && <Status e={e} />}
+                </p>
+                <h3><Link to={`/events/${e.id}`} viewTransition>{e.title}</Link></h3>
+                <p className="meta line"><UnitMark unit={e.unit} />{e.unit.name}</p>
+              </li>
+            ))}
+          </ul>
+        </section>
+      )}
+      {(rest.length > 0 || soon.length === 0) && (
+        <section className="home-section" aria-labelledby="all">
+          {filtering
+            ? <h2 id="all" className="visually-hidden">搜尋結果</h2>
+            : <h2 id="all">{soon.length ? "更多活動" : "近期活動"}</h2>}
+          <EventList
+            events={rest}
+            empty={q ? <p>找不到「{q}」</p> : label ? <p>目前沒有{label}活動</p> : <p>目前沒有即將舉行的活動</p>}
+          />
+        </section>
+      )}
     </>
+  );
+}
+
+/** 公告：有內容才能展開。 */
+function News({ a }: { a: Announcement }) {
+  const head = (
+    <>
+      <UnitMark unit={a.unit} />
+      <span><b>{a.title}</b><span className="meta">{a.unit.name} · {day(a.createdAt)}</span></span>
+    </>
+  );
+  if (!a.body) return <div className="news-head">{head}</div>;
+  return (
+    <details>
+      <summary className="news-head">{head}</summary>
+      <p className="prose">{a.body}</p>
+    </details>
   );
 }
 
@@ -40,9 +120,11 @@ export const eventLoader = ({ params, request }: LoaderFunctionArgs) => {
 };
 
 export async function eventAction({ params, request }: ActionFunctionArgs) {
-  const intent = (await request.formData()).get("intent");
+  const form = await request.formData();
   try {
-    await api(`/api/events/${params.id}/registration`, { method: intent === "cancel" ? "DELETE" : "POST" });
+    await api(`/api/events/${params.id}/registration`, form.get("intent") === "cancel"
+      ? { method: "DELETE" }
+      : { method: "POST", body: { inviteCode: form.get("inviteCode") } });
     return null;
   } catch (e) {
     return failure(e, request);
@@ -56,12 +138,14 @@ export function EventPage() {
   return (
     <article className="event tinted" style={{ "--tint": e.unit.color } as CSSProperties}>
       <title>{`${e.title} - KoiKoi`}</title>
-      <Cover id={e.id} className="cover" />
+      {e.bannerId
+        ? <img className="cover" src={`/api/images/${e.bannerId}`} alt="" width={1200} height={630} fetchPriority="high" decoding="async" />
+        : <Cover id={e.id} className="cover" />}
       <div className="event-head">
         <h1>{e.title}</h1>
         <div className="row host-row">
           <p className="host"><UnitMark unit={e.unit} /><Link to={`/units/${e.unit.id}`}>{e.unit.name}</Link></p>
-          <ShareLink id={e.id} title={e.title} />
+          <ShareLink path={`/events/${e.id}`} title={e.title} />
         </div>
       </div>
       <dl className="facts">
@@ -95,6 +179,15 @@ export function EventPage() {
               )}
               {e.canCancel && <Confirm label="取消報名" title={`取消「${e.title}」的報名？`} confirm="取消報名" intent="cancel" />}
             </>
+          ) : e.canRegister && e.inviteOnly ? (
+            <Form method="post" className="stack">
+              <div className="field">
+                <label htmlFor="inviteCode">邀請碼</label>
+                <input id="inviteCode" name="inviteCode" required maxLength={20} autoComplete="off"
+                  autoCapitalize="characters" autoCorrect="off" spellCheck={false} enterKeyHint="go" />
+              </div>
+              <Submit name="intent" value="register">報名</Submit>
+            </Form>
           ) : e.canRegister ? (
             <Form method="post"><Submit name="intent" value="register">報名</Submit></Form>
           ) : !me && e.status === "OPEN" ? (

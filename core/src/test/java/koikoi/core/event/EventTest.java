@@ -186,6 +186,11 @@ class EventTest {
             return details("社課", START, END, 10, hours == null ? null : new BigDecimal(hours));
         }
 
+        EventDetails withCover(String color) {
+            return new EventDetails("社課", "", "EN101", START, END, 10, null, null, null, color, CoverLayout.CENTER,
+                    null, null);
+        }
+
         void assertInvalid(EventDetails d) {
             assertThrows(ValidationException.class, () -> Event.create("E1", unit, d, "U0", T0));
         }
@@ -199,7 +204,7 @@ class EventTest {
 
         @Test
         void locationRequired() {
-            assertInvalid(new EventDetails("社課", "", " ", START, END, 10, null, null));
+            assertInvalid(new EventDetails("社課", "", " ", START, END, 10, null, null, null, null, null, null, null));
         }
 
         @Test
@@ -237,16 +242,38 @@ class EventTest {
         }
 
         @Test
-        void imageIdKeptThroughCreateAndEdit() {
-            Event e = Event.create("E1", unit, new EventDetails("社課", "", "EN101", START, END, 10, null, "IMG1"),
-                    "U0", T0);
+        void imagesKeptThroughCreateAndEdit() {
+            Event e = Event.create("E1", unit,
+                    new EventDetails("社課", "", "EN101", START, END, 10, null, "IMG1", "BAN1", null, null, null, null), "U0", T0);
             assertEquals("IMG1", e.getImageId());
             assertEquals("IMG1", e.getDetails().imageId());
+            assertEquals("BAN1", e.getBannerId());
+            assertEquals("BAN1", e.getDetails().bannerId());
 
-            e.edit(new EventDetails("社課", "", "EN101", START, END, 10, null, "IMG2"), T0);
+            e.edit(new EventDetails("社課", "", "EN101", START, END, 10, null, "IMG2", "BAN2", null, null, null, null), T0);
             assertEquals("IMG2", e.getImageId());
+            assertEquals("BAN2", e.getBannerId());
             e.edit(details(START, 10), T0);
             assertNull(e.getImageId());
+            assertNull(e.getBannerId());
+        }
+
+        @Test
+        void coverDefaultsToSplitAndUnitColor() {
+            Event e = Event.create("E1", unit, withTitle("社課"), "U0", T0);
+            assertEquals(CoverLayout.SPLIT, e.getCoverLayout());
+            assertNull(e.getCoverColor());
+        }
+
+        @Test
+        void coverColorMustBeHex() {
+            assertInvalid(withCover("red"));
+            assertInvalid(withCover("#12345"));
+            Event e = Event.create("E1", unit, withCover("#AA3366"), "U0", T0);
+            assertEquals("#aa3366", e.getCoverColor());
+            assertEquals(CoverLayout.CENTER, e.getCoverLayout());
+            e.edit(withCover(" "), T0);
+            assertNull(e.getCoverColor());
         }
 
         @Test
@@ -277,6 +304,50 @@ class EventTest {
             assertThrows(ValidationException.class, () -> e.edit(details(END.plusDays(1), 3), START));
             assertThrows(ValidationException.class, () -> e.markCancelled(START));
             assertFalse(e.isCancelled());
+        }
+    }
+
+    @Nested
+    class Invite {
+        EventDetails withCode(String code) {
+            return new EventDetails("社課", "", "EN101", START, END, 10, null, null, null, null, null, code, null);
+        }
+
+        Event privateEvent() {
+            return Event.create("E1", unit, withCode("CPR2026"), "U0", T0);
+        }
+
+        @Test
+        void codeIsFourToTwentyCharacters() {
+            assertDoesNotThrow(() -> Event.create("E1", unit, withCode("社".repeat(4)), "U0", T0));
+            assertDoesNotThrow(() -> Event.create("E1", unit, withCode("a".repeat(20)), "U0", T0));
+            assertThrows(ValidationException.class, () -> Event.create("E1", unit, withCode(" abc "), "U0", T0));
+            assertThrows(ValidationException.class, () -> Event.create("E1", unit, withCode("a".repeat(21)), "U0", T0));
+        }
+
+        @Test
+        void blankCodeMeansPublic() {
+            Event e = Event.create("E1", unit, withCode("  "), "U0", T0);
+            assertFalse(e.isInviteOnly());
+            assertNull(e.getInviteCode());
+            assertDoesNotThrow(() -> e.requireInvite("隨便"));
+        }
+
+        @Test
+        void codeIsStoredStripped() {
+            Event e = Event.create("E1", unit, withCode(" CPR2026 "), "U0", T0);
+            assertTrue(e.isInviteOnly());
+            assertEquals("CPR2026", e.getInviteCode());
+        }
+
+        @Test
+        void privateEventNeedsTheCode() {
+            Event e = privateEvent();
+            assertEquals("請輸入邀請碼", assertThrows(RegistrationException.class, () -> e.requireInvite(null)).getMessage());
+            assertEquals("請輸入邀請碼", assertThrows(RegistrationException.class, () -> e.requireInvite(" ")).getMessage());
+            assertEquals("邀請碼不正確",
+                    assertThrows(RegistrationException.class, () -> e.requireInvite("CPR2025")).getMessage());
+            assertDoesNotThrow(() -> e.requireInvite(" cpr2026 "));
         }
     }
 

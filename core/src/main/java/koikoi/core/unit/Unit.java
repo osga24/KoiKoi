@@ -8,7 +8,7 @@ import koikoi.core.exception.ValidationException;
 
 /** 主辦單位。活動屬於單位而不是個人。 */
 public class Unit {
-    private static final Pattern COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
+    public static final Pattern COLOR = Pattern.compile("^#[0-9a-fA-F]{6}$");
 
     private final String id;
     private String name;

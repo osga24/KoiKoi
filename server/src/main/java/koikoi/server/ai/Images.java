@@ -1,5 +1,7 @@
 package koikoi.server.ai;
 
+import java.io.IOException;
+import java.io.InputStream;
 import java.time.Clock;
 import java.time.OffsetDateTime;
 import java.util.Arrays;
@@ -39,6 +41,16 @@ public class Images {
         return type == null || bytes.length > MAX_BYTES ? null : new Image(type, bytes);
     }
 
+    /** 讀取上傳的圖片，不是 JPEG/PNG 或超過上限時丟出 {@link ValidationException}。 */
+    public static Image read(InputStream body) throws IOException {
+        // 多讀 1 byte 就知道有沒有超過上限，不會把過大的檔案整個讀進記憶體
+        Image image = of(body.readNBytes(MAX_BYTES + 1));
+        if (image == null) {
+            throw new ValidationException("只能上傳 5 MB 以內的 JPEG 或 PNG 圖片");
+        }
+        return image;
+    }
+
     /** 每人 24 小時內新增的圖片（AI 產生和上傳合計）不超過 koikoi.ai.images-per-day 張。 */
     public void requireQuota(String userId) {
         // shortcut: 同時送出的請求可能多存幾張，要嚴格限制時改成鎖住使用者再數
@@ -47,12 +59,13 @@ public class Images {
         }
     }
 
-    /** 存成新圖片並回傳 id；順便刪掉超過一天、沒有活動用到的草稿。 */
+    /** 存成新圖片並回傳 id；順便刪掉超過一天、沒有活動或頭貼用到的草稿。 */
     @Transactional
     public String save(String userId, Image image) {
         jdbc.sql("""
                 DELETE FROM images WHERE created_at < now() - interval '1 day'
-                    AND NOT EXISTS (SELECT 1 FROM events WHERE events.image_id = images.id)""")
+                    AND NOT EXISTS (SELECT 1 FROM events WHERE images.id IN (events.image_id, events.banner_id))
+                    AND NOT EXISTS (SELECT 1 FROM users WHERE users.avatar_id = images.id)""")
                 .update();
         String id = UUID.randomUUID().toString();
         jdbc.sql("""

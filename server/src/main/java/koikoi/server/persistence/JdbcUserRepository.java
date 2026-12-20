@@ -38,9 +38,12 @@ public class JdbcUserRepository extends JdbcRepository<String, User> implements 
         String name = rs.getString(prefix + "name");
         LocalDateTime consentAt = time(rs, prefix + "consent_at");
         LocalDateTime createdAt = time(rs, prefix + "created_at");
-        return "STUDENT".equals(rs.getString(prefix + "identity"))
+        User user = "STUDENT".equals(rs.getString(prefix + "identity"))
                 ? new Student(id, email, rs.getString(prefix + "student_id"), name, consentAt, createdAt)
                 : new Staff(id, email, name, consentAt, createdAt);
+        user.restoreProfile(rs.getString(prefix + "avatar_id"), rs.getString(prefix + "bio"),
+                rs.getBoolean(prefix + "public_profile"));
+        return user;
     }
 
     @Override
@@ -53,6 +56,9 @@ public class JdbcUserRepository extends JdbcRepository<String, User> implements 
         p.put("student_id", user instanceof Student s ? s.getStudentId() : null);
         p.put("consent_at", time(user.getConsentAt()));
         p.put("created_at", time(user.getCreatedAt()));
+        p.put("avatar_id", user.getAvatarId());
+        p.put("bio", user.getBio());
+        p.put("public_profile", user.isPublicProfile());
         return p;
     }
 

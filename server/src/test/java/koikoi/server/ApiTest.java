@@ -2,6 +2,9 @@ package koikoi.server;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.contains;
+import static org.hamcrest.Matchers.containsInAnyOrder;
+import static org.hamcrest.Matchers.hasItem;
+import static org.hamcrest.Matchers.not;
 import static org.hamcrest.Matchers.nullValue;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
@@ -11,17 +14,27 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.MediaType;
 
+import koikoi.core.service.UnitService;
+import koikoi.core.unit.Unit;
+import koikoi.core.unit.UnitType;
+import koikoi.core.user.AdminRole;
+import koikoi.core.user.Staff;
+
 /** JSON API 合約（docs/api.md）：登入、401、CSRF、報名與管理。業務規則由 core 的單元測試涵蓋。 */
 class ApiTest extends ApiTestSupport {
     @Autowired
     Clock clock;
+    @Autowired
+    UnitService units;
 
     @Test
     void anonymousSessionIssuesCsrfCookie() throws Exception {
@@ -113,10 +126,12 @@ class ApiTest extends ApiTestSupport {
         LocalDateTime start = LocalDateTime.now(clock).plusDays(1).truncatedTo(ChronoUnit.MINUTES);
         String eventId = json(organizer.post("/api/manage/events", """
                 {"unitId":"%s","title":"API 茶會","description":"","location":"活動中心",
-                 "startTime":"%s","endTime":"%s","capacity":5,"creditHours":1.5}
+                 "startTime":"%s","endTime":"%s","capacity":5,"creditHours":1.5,
+                 "coverColor":"#AA3366","coverLayout":"POSTER"}
                 """.formatted(unitId, start, start.plusHours(2)))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.startTime").value(start + ":00"))
+                .andExpect(jsonPath("$.coverLayout").value("POSTER"))
                 .andExpect(jsonPath("$.unit.name").value("API 測試社"))
                 .andExpect(jsonPath("$.creditHours").value(1.5))
                 .andExpect(jsonPath("$.status").value("OPEN"))
@@ -125,6 +140,10 @@ class ApiTest extends ApiTestSupport {
         organizer.get("/api/manage/units").andExpect(jsonPath("$[0].events[0].id").value(eventId));
 
         Browser student = login("z11398002@yuntech.edu.tw", "陳小美");
+        // 列表自己畫縮圖：有圖示用圖示，沒有就用封面顏色
+        student.get("/api/events")
+                .andExpect(jsonPath("$[?(@.id == '" + eventId + "')].imageId").value(contains(nullValue())))
+                .andExpect(jsonPath("$[?(@.id == '" + eventId + "')].coverColor").value(contains("#aa3366")));
         student.get("/api/events/" + eventId)
                 .andExpect(jsonPath("$.canRegister").value(true))
                 .andExpect(jsonPath("$.canManage").value(false));
@@ -147,5 +166,131 @@ class ApiTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.registered").value(0))
                 .andExpect(jsonPath("$.canRegister").value(true));
         student.get("/api/me/events").andExpect(jsonPath("$").isEmpty());
+    }
+
+    @Test
+    void privateEventIsHiddenAndNeedsInviteCode() throws Exception {
+        Staff admin = new Staff("api-admin", "koikoi.apiadmin@yuntech.edu.tw", "管理員", null, null);
+        admin.replaceRoles(List.of(new AdminRole()));
+        Unit club = units.create(admin, "私人活動社", UnitType.CLUB, "", "#336699");
+        units.addMember(admin, club.getId(), "koikoi.invite@yuntech.edu.tw");
+        Browser organizer = login("koikoi.invite@yuntech.edu.tw", "社長");
+
+        LocalDateTime start = LocalDateTime.now(clock).plusDays(1).truncatedTo(ChronoUnit.MINUTES);
+        String eventId = json(organizer.post("/api/manage/events", """
+                {"unitId":"%s","title":"CPR 課程","description":"","location":"活動中心",
+                 "startTime":"%s","endTime":"%s","capacity":5,"inviteCode":"CPR2026"}
+                """.formatted(club.getId(), start, start.plusHours(2)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.inviteOnly").value(true))
+                .andExpect(jsonPath("$.inviteCode").value("CPR2026")), "$.id");
+        organizer.get("/api/manage/units").andExpect(jsonPath("$[0].events[*].id").value(hasItem(eventId)));
+
+        Browser student = login("z11398004@yuntech.edu.tw", "張小芳");
+        assertThat(json(student.get("/api/events").andExpect(status().isOk()), "$[*].id")).doesNotContain(eventId);
+        assertThat(json(student.get("/api/units/" + club.getId()).andExpect(status().isOk()), "$.events"))
+                .doesNotContain(eventId);
+        // 邀請碼只給主辦者，不能從活動頁外洩
+        student.get("/api/events/" + eventId)
+                .andExpect(jsonPath("$.inviteOnly").value(true))
+                .andExpect(jsonPath("$.inviteCode").value(nullValue()));
+
+        String registration = "/api/events/" + eventId + "/registration";
+        student.post(registration, "").andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail").value("請輸入邀請碼"));
+        student.post(registration, "{\"inviteCode\":\"WRONG1\"}").andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail").value("邀請碼不正確"));
+        student.post(registration, "{\"inviteCode\":\" cpr2026 \"}")
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.registration.active").value(true))
+                .andExpect(jsonPath("$.inviteCode").value(nullValue()));
+    }
+
+    @Test
+    void categoriesAndCategoryFilter() throws Exception {
+        mvc.perform(get("/api/categories"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.length()").value(9))
+                .andExpect(jsonPath("$[0].id").value("LECTURE"))
+                .andExpect(jsonPath("$[0].label").value("講座"))
+                .andExpect(jsonPath("$[8].id").value("OTHER"));
+
+        Staff admin = admin("api-category-admin");
+        Unit club = units.create(admin, "分類社", UnitType.CLUB, "", "#336699");
+        units.addMember(admin, club.getId(), "koikoi.category@yuntech.edu.tw");
+        Browser organizer = login("koikoi.category@yuntech.edu.tw", "社長");
+        LocalDateTime start = LocalDateTime.now(clock).plusDays(1).truncatedTo(ChronoUnit.MINUTES);
+        String event = """
+                {"unitId":"%s","title":"分類茶會","description":"","location":"活動中心",
+                 "startTime":"%s","endTime":"%s","capacity":5%s}
+                """;
+        String workshop = json(organizer.post("/api/manage/events",
+                        event.formatted(club.getId(), start, start.plusHours(2), ",\"category\":\"WORKSHOP\""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.category").value("WORKSHOP"))
+                .andExpect(jsonPath("$.categoryLabel").value("工作坊")), "$.id");
+        String other = json(organizer.post("/api/manage/events",
+                        event.formatted(club.getId(), start, start.plusHours(2), ""))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.category").value("OTHER"))
+                .andExpect(jsonPath("$.categoryLabel").value("其他")), "$.id");
+
+        mvc.perform(get("/api/events").param("unitId", club.getId()))
+                .andExpect(jsonPath("$[*].id").value(containsInAnyOrder(workshop, other)));
+        mvc.perform(get("/api/events").param("q", "分類茶會").param("category", "WORKSHOP"))
+                .andExpect(jsonPath("$[*].id").value(contains(workshop)));
+        mvc.perform(get("/api/events").param("category", "NOPE"))
+                .andExpect(status().isBadRequest())
+                .andExpect(content().contentType(MediaType.APPLICATION_PROBLEM_JSON))
+                .andExpect(jsonPath("$.detail").value("參數格式不正確"));
+    }
+
+    @Test
+    void organizerPostsAndDeletesAnnouncementsOfOwnUnit() throws Exception {
+        Staff admin = admin("api-announcement-admin");
+        Unit club = units.create(admin, "公告社", UnitType.CLUB, "", "#336699");
+        Unit rivalClub = units.create(admin, "公告別社", UnitType.CLUB, "", "#336699");
+        units.addMember(admin, club.getId(), "koikoi.notice@yuntech.edu.tw");
+        units.addMember(admin, rivalClub.getId(), "koikoi.rival@yuntech.edu.tw");
+        Browser organizer = login("koikoi.notice@yuntech.edu.tw", "社長");
+
+        LocalDate until = LocalDate.now(clock).plusDays(7);
+        String input = """
+                {"unitId":"%s","title":" 社課暫停 ","body":"下週社課暫停一次。","showUntil":"%s"}
+                """.formatted(club.getId(), until);
+        String id = json(organizer.post("/api/manage/announcements", input)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("社課暫停"))
+                .andExpect(jsonPath("$.body").value("下週社課暫停一次。"))
+                .andExpect(jsonPath("$.unit.id").value(club.getId()))
+                .andExpect(jsonPath("$.unit.name").value("公告社"))
+                .andExpect(jsonPath("$.unit.color").value("#336699"))
+                .andExpect(jsonPath("$.showUntil").value(until.toString()))
+                .andExpect(jsonPath("$.createdAt").isString()), "$.id");
+        mvc.perform(get("/api/announcements"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$[*].id").value(hasItem(id)));
+        organizer.get("/api/manage/announcements").andExpect(jsonPath("$[*].id").value(contains(id)));
+        organizer.post("/api/manage/announcements", input.replace(until.toString(), until.plusDays(60).toString()))
+                .andExpect(status().is(422));
+
+        Browser student = login("z11398005@yuntech.edu.tw", "李小青");
+        student.post("/api/manage/announcements", input).andExpect(status().isForbidden());
+        student.perform(delete("/api/manage/announcements/" + id)).andExpect(status().isForbidden());
+        Browser rival = login("koikoi.rival@yuntech.edu.tw", "別社社長");
+        rival.post("/api/manage/announcements", input).andExpect(status().isForbidden());
+        rival.perform(delete("/api/manage/announcements/" + id)).andExpect(status().isForbidden());
+        rival.get("/api/manage/announcements").andExpect(jsonPath("$").isEmpty());
+
+        organizer.perform(delete("/api/manage/announcements/" + id)).andExpect(status().isNoContent());
+        mvc.perform(get("/api/announcements")).andExpect(jsonPath("$[*].id").value(not(hasItem(id))));
+        organizer.perform(delete("/api/manage/announcements/" + id)).andExpect(status().isNotFound());
+    }
+
+    /** 不經過登入的管理員，只用來直接呼叫 UnitService 建立測試單位。 */
+    private static Staff admin(String id) {
+        Staff admin = new Staff(id, id + "@yuntech.edu.tw", "管理員", null, null);
+        admin.replaceRoles(List.of(new AdminRole()));
+        return admin;
     }
 }

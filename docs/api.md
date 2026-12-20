@@ -22,6 +22,7 @@ type Problem = {
 
 | 狀態碼 | 何時 |
 |---|---|
+| 400 | 查詢參數格式不對（例：不存在的 `category`）：「參數格式不正確」 |
 | 401 | 沒有登入 |
 | 403 | 沒有權限（`PermissionDeniedException`） |
 | 404 | 找不到（`NotFoundException`） |
@@ -43,6 +44,10 @@ type Unit = UnitRef & {
 
 type EventStatus = "CANCELLED" | "ENDED" | "ONGOING" | "FULL" | "OPEN";
 
+// 順序同 GET /api/categories
+type EventCategory = "LECTURE" | "WORKSHOP" | "INFO_SESSION" | "COMPETITION" | "SERVICE" | "SPORTS" | "ARTS"
+  | "SOCIAL" | "OTHER";
+
 type EventSummary = {
   id: string;
   title: string;
@@ -55,13 +60,22 @@ type EventSummary = {
   checkedIn: number;
   remaining: number;
   creditHours: number | null;
+  inviteOnly: boolean;     // 私人活動：報名要輸入邀請碼
   status: EventStatus;
   statusLabel: string;     // 已取消、已結束、進行中、額滿、開放報名
+  category: EventCategory;
+  categoryLabel: string;   // 講座、工作坊、說明會、競賽、志工服務、運動、藝文、交流聯誼、其他
+  imageId: string | null;  // 活動圖片（正方形圖示），顯示用 /api/images/{imageId}；沒有圖片為 null
+  coverColor: string | null; // 自動封面與沒有圖示時縮圖的背景色 #rrggbb；null = 用 unit.color
 };
+
+type CoverLayout = "SPLIT" | "POSTER" | "CENTER"; // 自動封面版型：分欄、大標題、置中
 
 type EventDetail = EventSummary & {
   description: string;     // Markdown 原文；前端標題一律縮成小標，連結限 http(s)、圖片限 https，HTML 照原文顯示
-  imageId: string | null;  // 活動圖片，顯示用 /api/images/{imageId}；沒有圖片為 null
+  bannerId: string | null; // 1200×630 橫幅，顯示在活動頁頂端，也當分享預覽圖；null = 用自動產生的封面
+  coverLayout: CoverLayout; // 沒有橫幅時自動封面的版型
+  inviteCode: string | null; // 只有主辦者看得到；其他人為 null
   canManage: boolean;      // 目前使用者可以編輯、看名單、掃描
   registration: {          // 目前使用者在這場活動的報名；沒報名或未登入為 null
     active: boolean;       // false = 已取消
@@ -82,6 +96,9 @@ type Me = {
   needsWelcome: boolean;   // 還沒填姓名、同意個資告知
   admin: boolean;
   menu: MenuItem[];        // 底部分頁，依身分與角色決定
+  avatarId: string | null; // 頭貼，顯示用 /api/images/{avatarId}
+  bio: string;             // 自我介紹，150 字內，沒填為 ""
+  publicProfile: boolean;  // 是否公開個人檔案（/api/users/{id}），預設 false
 };
 ```
 
@@ -99,16 +116,18 @@ type Me = {
 
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
-| GET | `/api/events` | `?q=&unitId=&from=YYYY-MM-DD&to=YYYY-MM-DD`，都可省略 | `EventSummary[]`，即將舉行，依開始時間 |
+| GET | `/api/events` | `?q=&unitId=&category=&from=YYYY-MM-DD&to=YYYY-MM-DD`，都可省略；`category` 為 `EventCategory`，不存在的值 400 | `EventSummary[]`，即將舉行的公開活動，依開始時間 |
 | GET | `/api/events/{id}` | | `EventDetail`（不需登入；登入時帶 `registration`） |
 | GET | `/api/units` | | `Unit[]`，只有啟用中的單位 |
-| GET | `/api/units/{id}` | | `{ unit: Unit, events: EventSummary[] }`，全部活動依開始時間 |
+| GET | `/api/units/{id}` | | `{ unit: Unit, events: EventSummary[] }`，全部公開活動依開始時間 |
+| GET | `/api/categories` | | `{ id: EventCategory, label: string }[]`，固定順序 |
+| GET | `/api/announcements` | | `Announcement[]`，還在期限內、單位沒停用的公告，新的在前（見「單位公告」） |
 
 ## 報名（REG）
 
 | 方法 | 路徑 | 回應 |
 |---|---|---|
-| POST | `/api/events/{id}/registration` | `EventDetail` |
+| POST | `/api/events/{id}/registration` | `EventDetail`；body `{ inviteCode?: string }` 可省略，私人活動要帶邀請碼（不分大小寫），沒帶或不符 422 |
 | DELETE | `/api/events/{id}/registration` | `EventDetail` |
 | GET | `/api/me/events` | `{ event: EventSummary, checkedInAt: string \| null }[]`，即將參加（含已報到、還沒結束的）；只有學生，其他身分 403 |
 
@@ -118,6 +137,10 @@ type Me = {
 |---|---|---|
 | GET | `/api/me/profile` | `Profile`（見下）；教職員沒有參與紀錄，回傳全部為 0 / 空陣列 |
 | GET | `/api/me/participation.csv` | CSV 檔 |
+| PUT | `/api/me` | body `{ name, bio, publicProfile }`，回傳 `Me`；姓名必填 30 字內、自我介紹 150 字內，不符 422 |
+| PUT | `/api/me/avatar` | body 是圖片本身（`image/jpeg` 或 `image/png`，5 MB 內），回傳 `Me`；前端先裁成 512×512 JPEG。和活動圖片共用每天上限 |
+| DELETE | `/api/me/avatar` | `Me` |
+| GET | `/api/users/{id}` | `PublicProfile`（不需登入）；沒公開或不存在一律 404 |
 
 ```ts
 type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null };
@@ -127,6 +150,12 @@ type Profile = {
   thisSemesterCount: number;
   semesters: { semester: string; count: number; hours: number; events: ProfileEvent[] }[]; // 新到舊，例："115-1"
   absent: ProfileEvent[];  // 只有本人看得到
+};
+// 不含學號、缺席紀錄與私人活動
+type PublicProfile = {
+  id: string; name: string; avatarId: string | null; bio: string;
+  totalCount: number; totalHours: number; thisSemesterCount: number;
+  semesters: Profile["semesters"];
 };
 ```
 
@@ -161,7 +190,10 @@ type PushPayload = { title: string; body: string; url: string }; // url 是站�
 | GET | `/api/events/{id}/check-ins/count` | | `{ checkedIn, registered }` |
 
 ```ts
-type CheckInResult = { name: string; studentId: string; checkedInAt: string; checkedIn: number; registered: number };
+type CheckInResult = {
+  name: string; studentId: string; checkedInAt: string; checkedIn: number; registered: number;
+  avatarId: string | null; // 給主辦者對臉
+};
 ```
 
 ## 管理（EVT）
@@ -182,12 +214,42 @@ type EventInput = {
   title: string; description: string; location: string;
   startTime: string; endTime: string; capacity: number; creditHours: number | null;
   imageId: string | null;  // null = 沒有圖片；只能用自己新增（上傳或 AI 產生）的圖片，或活動原本的圖片，否則 422
+  bannerId: string | null; // 1200×630 橫幅，顯示在活動頁並當分享預覽圖；null = 用自動產生的封面。用 /api/manage/images 上傳，限制同 imageId
+  coverColor: string | null; // 自動封面背景色 #RRGGBB；null 或空白 = 用單位代表色；格式不對 422「封面顏色格式不正確」
+  coverLayout: CoverLayout | null; // null = SPLIT
+  inviteCode: string | null; // null 或空白 = 公開活動；否則為私人活動，4 到 20 字
+  category: EventCategory | null; // null = OTHER；不存在的值 422
 };
 type Guest = {
   userId: string; studentId: string; name: string; email: string;
   registeredAt: string; checkedInAt: string | null; checkInType: "QR" | "MANUAL" | null; checkInLabel: string | null;
+  avatarId: string | null;
 };
 ```
+
+## 單位公告
+
+主辦者發布自己單位的公告，管理員可以發布任何單位的公告；顯示在首頁到 `showUntil` 當天為止。發布後不能修改，只能刪除。
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| GET | `/api/announcements` | | `Announcement[]`（不需登入） |
+| GET | `/api/manage/announcements` | | `Announcement[]`，自己能管理的單位（管理員為全部）還在期限內的公告，新的在前 |
+| POST | `/api/manage/announcements` | `{ unitId, title, body, showUntil }` | `Announcement`；不是該單位的主辦者或管理員 403，找不到單位 404 |
+| DELETE | `/api/manage/announcements/{id}` | | `204`；權限同發布，找不到 404 |
+
+```ts
+type Announcement = {
+  id: string;
+  unit: UnitRef;
+  title: string;           // 去掉前後空白，1 到 40 字
+  body: string;            // 0 到 300 字，沒填為 ""
+  showUntil: string;       // "2026-12-27"，顯示到這天結束
+  createdAt: string;
+};
+```
+
+- 422 的情況：標題空白或超過 40 字、內容超過 300 字、`showUntil` 沒填或不在今天到 60 天後之間、單位已停用
 
 ## 活動圖片
 

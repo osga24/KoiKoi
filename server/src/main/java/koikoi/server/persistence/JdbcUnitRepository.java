@@ -16,6 +16,11 @@ import koikoi.core.unit.UnitType;
 
 @Repository
 public class JdbcUnitRepository extends JdbcRepository<String, Unit> implements UnitRepository {
+    /** join units 時改名為 unit_ 開頭的欄位，配合 {@code mapUnit(rs, "unit_")}；unit_id 由主表提供。 */
+    static final String JOINED_COLUMNS = "units.name AS unit_name, units.type AS unit_type,"
+            + " units.description AS unit_description, units.color AS unit_color, units.active AS unit_active,"
+            + " units.created_at AS unit_created_at";
+
     public JdbcUnitRepository(JdbcClient jdbc) {
         super(jdbc);
     }

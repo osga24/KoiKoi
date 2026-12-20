@@ -166,6 +166,35 @@ class AiTest extends ApiTestSupport {
     }
 
     @Test
+    void bannerIsPublicUsableByItsCreatorOnlyAndKept() throws Exception {
+        Unit club = club("橫幅社");
+        Browser organizer = organizer(club, "koikoi.ai7@yuntech.edu.tw");
+        Browser other = organizer(club, "koikoi.ai8@yuntech.edu.tw");
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3};
+        String bannerId = json(upload(organizer, club, MediaType.IMAGE_JPEG, jpeg).andExpect(status().isOk()),
+                "$.imageId");
+
+        other.post("/api/manage/events", input(club, "社課", "", null, bannerId))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail").value("圖片已失效，請重新選擇"));
+        String eventId = json(organizer.post("/api/manage/events", input(club, "社課", "", null, bannerId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.bannerId").value(bannerId)), "$.id");
+        new Browser().get("/api/events/" + eventId).andExpect(jsonPath("$.bannerId").value(bannerId));
+        other.perform(put("/api/manage/events/" + eventId).contentType(MediaType.APPLICATION_JSON)
+                .content(input(club, "社課改名", "", null, bannerId))).andExpect(status().isOk());
+
+        String userId = jdbc.sql("SELECT id FROM users WHERE email = 'koikoi.ai7@yuntech.edu.tw'")
+                .query(String.class).single();
+        jdbc.sql("INSERT INTO images (id, created_by, created_at, content_type, content)"
+                + " VALUES ('stale-banner', ?, now() - interval '2 days', 'image/png', ?)").params(userId, PNG).update();
+        jdbc.sql("UPDATE images SET created_at = now() - interval '2 days' WHERE id = ?").param(bannerId).update();
+        upload(organizer, club, MediaType.IMAGE_JPEG, jpeg).andExpect(status().isOk());
+        assertThat(jdbc.sql("SELECT id FROM images WHERE id IN ('stale-banner', ?)").param(bannerId)
+                .query(String.class).list()).containsExactly(bannerId);
+    }
+
+    @Test
     void studentsCannotUseAi() throws Exception {
         Unit club = club("AI 權限社");
         Browser student = login("z11396001@yuntech.edu.tw", "AI 學生");
@@ -256,12 +285,17 @@ class AiTest extends ApiTestSupport {
     }
 
     private String input(Unit unit, String title, String description, String imageId) {
+        return input(unit, title, description, imageId, null);
+    }
+
+    private String input(Unit unit, String title, String description, String imageId, String bannerId) {
         LocalDateTime start = LocalDateTime.now(clock).plusDays(1).truncatedTo(ChronoUnit.MINUTES);
         return """
                 {"unitId":"%s","title":"%s","description":"%s","location":"活動中心",
-                 "startTime":"%s","endTime":"%s","capacity":5,"imageId":%s}
+                 "startTime":"%s","endTime":"%s","capacity":5,"imageId":%s,"bannerId":%s}
                 """.formatted(unit.getId(), title, description, start, start.plusHours(2),
-                imageId == null ? "null" : "\"" + imageId + "\"");
+                imageId == null ? "null" : "\"" + imageId + "\"",
+                bannerId == null ? "null" : "\"" + bannerId + "\"");
     }
 
     private static HttpServer fakeGemini() {

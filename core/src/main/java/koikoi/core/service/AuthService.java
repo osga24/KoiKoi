@@ -12,6 +12,7 @@ import koikoi.core.auth.MailSender;
 import koikoi.core.auth.OtpStore;
 import koikoi.core.exception.EmailNotAllowedException;
 import koikoi.core.exception.InvalidOtpException;
+import koikoi.core.exception.NotFoundException;
 import koikoi.core.exception.ValidationException;
 import koikoi.core.repository.MemberRepository;
 import koikoi.core.repository.TransactionRunner;
@@ -23,7 +24,7 @@ import koikoi.core.user.Staff;
 import koikoi.core.user.Student;
 import koikoi.core.user.User;
 
-/** 學校信箱驗證碼登入，以及每次請求載入目前使用者與角色。 */
+/** 學校信箱驗證碼登入、每次請求載入目前使用者與角色，以及個人檔案的編輯與公開頁。 */
 public class AuthService {
     private final UserRepository users;
     private final MemberRepository members;
@@ -71,6 +72,24 @@ public class AuthService {
         }
         user.completeWelcome(name, LocalDateTime.now(clock));
         tx.inTransaction(() -> users.save(user));
+    }
+
+    /** 編輯姓名、自我介紹與是否公開個人檔案。 */
+    public void updateProfile(User user, String name, String bio, boolean publicProfile) {
+        user.editProfile(name, bio, publicProfile);
+        tx.inTransaction(() -> users.save(user));
+    }
+
+    /** 換頭貼（圖片編號）；null 表示移除。 */
+    public void changeAvatar(User user, String imageId) {
+        user.changeAvatar(imageId);
+        tx.inTransaction(() -> users.save(user));
+    }
+
+    /** 公開的個人檔案；不存在或沒有公開都當成找不到，不透露帳號是否存在。 */
+    public User publicProfile(String userId) {
+        return users.findById(userId).filter(User::isPublicProfile)
+                .orElseThrow(() -> new NotFoundException("找不到這個人"));
     }
 
     /** 依編號載入使用者與目前的角色；角色每次重新讀取，指派變動立即生效。 */

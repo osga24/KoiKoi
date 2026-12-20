@@ -5,6 +5,7 @@ public enum Action {
     EDIT_EVENT(true),
     CHECK_IN(true),
     VIEW_GUESTS(true),
+    POST_ANNOUNCEMENT(true),
     MANAGE_UNITS(false);
 
     private final boolean unitScoped;

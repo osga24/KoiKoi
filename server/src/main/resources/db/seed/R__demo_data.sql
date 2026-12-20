@@ -58,6 +58,16 @@ INSERT INTO events (id, unit_id, title, description, location, start_time, end_t
      'U0002', now() - interval '20 days', now() - interval '20 days')
 ON CONFLICT DO NOTHING;
 
+-- E0007 是私人活動，不出現在列表，報名要輸入邀請碼 CPR2026
+INSERT INTO events (id, unit_id, title, description, location, start_time, end_time, capacity, credit_hours,
+                    invite_code, created_by, created_at, updated_at) VALUES
+    ('E0007', 'G0001', '急救志工隊內部複訓',
+     '只開放急救志工隊隊員，邀請碼請向隊長索取。', '活動中心 2F 第一會議室',
+     date_trunc('day', now(), 'Asia/Taipei') + interval '4 days 18 hours',
+     date_trunc('day', now(), 'Asia/Taipei') + interval '4 days 20 hours', 20, 2.0,
+     'CPR2026', 'U0002', now() - interval '5 days', now() - interval '5 days')
+ON CONFLICT DO NOTHING;
+
 -- E0006：Z11300002 已報到、Z11300003 缺席、Z11300004 取消報名
 INSERT INTO registrations (event_id, user_id, status, registered_at, cancelled_at,
                            checked_in_at, check_in_type, checked_in_by) VALUES
@@ -72,4 +82,22 @@ INSERT INTO registrations (event_id, user_id, status, registered_at, cancelled_a
      date_trunc('day', now(), 'Asia/Taipei') - interval '10 days' + interval '8 hours 50 minutes', 'QR', 'U0002'),
     ('E0006', 'U0005', 'REGISTERED', now() - interval '15 days', NULL, NULL, NULL, NULL),
     ('E0006', 'U0006', 'CANCELLED',  now() - interval '15 days', now() - interval '12 days', NULL, NULL, NULL)
+ON CONFLICT DO NOTHING;
+
+-- 活動分類：已經載入過的開發資料庫也補上；只改還是預設「其他」的，不蓋掉手動改過的分類
+UPDATE events SET category = demo.category
+FROM (VALUES ('E0001', 'WORKSHOP'), ('E0002', 'LECTURE'), ('E0003', 'SOCIAL'), ('E0004', 'ARTS'),
+             ('E0006', 'WORKSHOP'), ('E0007', 'SERVICE')) AS demo (id, category)
+WHERE events.id = demo.id AND events.category = 'OTHER';
+
+INSERT INTO announcements (id, unit_id, title, body, show_until, created_by, created_at) VALUES
+    ('A0001', 'G0001', '社團期末成果資料繳交提醒',
+     '請各社團在期末考前把本學期的活動成果與經費核銷資料交到課外活動指導組，逾期會影響社團評鑑。',
+     (now() AT TIME ZONE 'Asia/Taipei')::date + 21, 'U0002', now() - interval '2 days'),
+    ('A0002', 'G0003', '學餐意見調查開放填寫',
+     '校園餐廳滿意度座談會前，請先填寫學生會的意見調查，結果會在座談會上報告。',
+     (now() AT TIME ZONE 'Asia/Taipei')::date + 7, 'U0001', now() - interval '1 day'),
+    ('A0003', 'G0004', '期末成果發表會徵求表演者',
+     '想上台的社員請在社課時向幹部登記，獨奏、合奏都歡迎。',
+     (now() AT TIME ZONE 'Asia/Taipei')::date + 30, 'U0003', now() - interval '3 hours')
 ON CONFLICT DO NOTHING;

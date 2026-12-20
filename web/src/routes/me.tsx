@@ -1,8 +1,8 @@
-import { useEffect, useState, type CSSProperties } from "react";
-import { Form, Link, redirect, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { lazy, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from "react";
+import { Form, Link, redirect, useActionData, useFetcher, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { encode } from "uqr";
-import { api, ApiError, load, type EventSummary, type Profile } from "../api";
-import { EventList, Icon, day, time, useMe } from "../ui";
+import { api, ApiError, failure, load, type EventSummary, type Me, type Profile, type PublicProfile } from "../api";
+import { Alert, Avatar, EventList, Icon, ShareLink, Submit, day, time, useMe } from "../ui";
 import { unsubscribe } from "../push";
 import { standalone } from "./install";
 
@@ -109,6 +109,7 @@ export function Ticket() {
           <span key={ticket.code} className="drain" style={{ "--refresh": `${ticket.refreshIn}s` } as CSSProperties} aria-hidden="true" />
         )}
         <figcaption>
+          {me?.avatarId && <Avatar name={me.name} avatarId={me.avatarId} />}
           <strong>{me?.name}</strong>
           <span className="num">{me?.studentId}</span>
         </figcaption>
@@ -132,26 +133,11 @@ export function ProfilePage() {
   return (
     <>
       <title>個人檔案 - KoiKoi</title>
-      <div className="page-head">
-        <h1>{me.name}</h1>
-        <p className="meta">{me.studentId ?? me.email}</p>
-      </div>
-      <dl className="panel">
-        <div><dt>本學期參與</dt><dd className="num">{p.thisSemesterCount} 場</dd></div>
-        <div><dt>累計參與</dt><dd className="num">{p.totalCount} 場</dd></div>
-        <div><dt>累計認證時數</dt><dd className="num">{p.totalHours} 小時</dd></div>
-      </dl>
-      {p.semesters.length === 0 ? (
-        <div className="empty"><p>還沒有參與紀錄</p><Link className="btn" to="/">探索活動</Link></div>
-      ) : (
-        p.semesters.map((s) => (
-          <section key={s.semester} className="block">
-            <h2>{s.semester} 學期</h2>
-            <p className="meta num">{s.count} 場，{s.hours} 小時</p>
-            <History events={s.events} />
-          </section>
-        ))
-      )}
+      <Head who={me} sub={me.studentId ?? me.email}>
+        <Link className="btn btn--line" to="/me/profile/edit">編輯</Link>
+        {me.publicProfile && <ShareLink path={`/users/${me.id}`} title={me.name ?? ""} />}
+      </Head>
+      <Participation p={p} empty={<><p>還沒有參與紀錄</p><Link className="btn" to="/">探索活動</Link></>} />
       {p.absent.length > 0 && (
         <section className="block">
           <h2>報名未出席</h2>
@@ -160,7 +146,7 @@ export function ProfilePage() {
       )}
       <div className="row actions">
         {p.totalCount > 0 && <a className="btn btn--line" href="/api/me/participation.csv" download>下載參與紀錄</a>}
-        {me.admin && <Link className="btn btn--line" to="/admin/units">單位管理</Link>}
+        {me.admin && <Link className="btn btn--line" to="/manage/units">單位管理</Link>}
         {!standalone() && <Link className="btn btn--line" to="/install">加入主畫面</Link>}
         <Form method="post"><button className="btn btn--quiet">登出</button></Form>
       </div>
@@ -180,5 +166,170 @@ function History({ events }: { events: Profile["absent"] }) {
         </li>
       ))}
     </ul>
+  );
+}
+
+function Head({ who, sub, children }: { who: Pick<Me, "name" | "avatarId" | "bio">; sub?: string; children?: ReactNode }) {
+  return (
+    <div className="page-head profile-head">
+      <Avatar name={who.name} avatarId={who.avatarId} />
+      <h1>{who.name}</h1>
+      {sub && <p className="meta">{sub}</p>}
+      {who.bio && <p className="prose">{who.bio}</p>}
+      {children && <div className="row">{children}</div>}
+    </div>
+  );
+}
+
+function Participation({ p, empty }: { p: Omit<Profile, "absent">; empty: ReactNode }) {
+  return (
+    <>
+      <dl className="panel">
+        <div><dt>本學期參與</dt><dd className="num">{p.thisSemesterCount} 場</dd></div>
+        <div><dt>累計參與</dt><dd className="num">{p.totalCount} 場</dd></div>
+        <div><dt>累計認證時數</dt><dd className="num">{p.totalHours} 小時</dd></div>
+      </dl>
+      {p.semesters.length === 0 ? (
+        <div className="empty">{empty}</div>
+      ) : (
+        p.semesters.map((s) => (
+          <section key={s.semester} className="block">
+            <h2>{s.semester} 學期</h2>
+            <p className="meta num">{s.count} 場，{s.hours} 小時</p>
+            <History events={s.events} />
+          </section>
+        ))
+      )}
+    </>
+  );
+}
+
+export async function profileEditAction({ request }: ActionFunctionArgs) {
+  const form = await request.formData();
+  try {
+    if (form.get("intent") === "avatar") {
+      await api("/api/me/avatar", { method: "PUT", body: form.get("avatar") });
+      return null;
+    }
+    if (form.get("intent") === "remove-avatar") {
+      await api("/api/me/avatar", { method: "DELETE" });
+      return null;
+    }
+    await api("/api/me", {
+      method: "PUT",
+      body: { name: String(form.get("name")).trim(), bio: String(form.get("bio")).trim(), publicProfile: form.get("publicProfile") === "on" },
+    });
+  } catch (e) {
+    return failure(e, request);
+  }
+  return redirect("/me/profile");
+}
+
+export function ProfileEdit() {
+  const me = useMe()!;
+  return (
+    <section className="narrow">
+      <title>編輯個人檔案 - KoiKoi</title>
+      <h1>編輯個人檔案</h1>
+      <AvatarField me={me} />
+      <Form method="post" className="stack">
+        <Alert data={useActionData()} />
+        <div className="field">
+          <label htmlFor="name">姓名</label>
+          <input id="name" name="name" autoComplete="name" maxLength={30} required defaultValue={me.name ?? ""} />
+        </div>
+        <div className="field">
+          <label htmlFor="bio">自我介紹</label>
+          <textarea id="bio" name="bio" rows={4} maxLength={150} defaultValue={me.bio} />
+        </div>
+        {me.studentId && (
+          <div className="toggle">
+            <label>
+              公開個人檔案
+              {/* Safari 顯示成開關，其他瀏覽器是一般勾選框 */}
+              <input type="checkbox" name="publicProfile" defaultChecked={me.publicProfile} aria-describedby="public-note" {...{ switch: "" }} />
+            </label>
+            <p id="public-note" className="meta">任何拿到連結的人都能看到你的頭貼、姓名、自我介紹與參與紀錄，不包含學號與報名未出席紀錄</p>
+          </div>
+        )}
+        <div className="row">
+          <Submit>儲存</Submit>
+          <Link className="btn btn--quiet" to="/me/profile">返回</Link>
+        </div>
+      </Form>
+    </section>
+  );
+}
+
+// 裁切對話框用到才載入
+const Crop = lazy(() => import("../crop"));
+
+/** 選好的照片先裁成正方形，按「使用」就上傳；走 fetcher，存好後 root 會重新抓 session，頭貼跟著換。 */
+function AvatarField({ me }: { me: Me }) {
+  const f = useFetcher<typeof profileEditAction>();
+  const busy = f.state !== "idle";
+  const [img, setImg] = useState<HTMLImageElement | null>(null);
+  const [unreadable, setUnreadable] = useState(false);
+
+  async function open(file: File) {
+    const el = new Image();
+    el.src = URL.createObjectURL(file);
+    try {
+      await el.decode();
+      setUnreadable(false);
+      setImg(el);
+    } catch {
+      URL.revokeObjectURL(el.src);
+      setUnreadable(true);
+    }
+  }
+
+  async function cropped(blob: Promise<Blob> | null) {
+    // 圖已經解碼好，放掉網址不影響裁切
+    URL.revokeObjectURL(img!.src);
+    setImg(null);
+    if (!blob) return;
+    const form = new FormData();
+    form.set("intent", "avatar");
+    form.set("avatar", await blob);
+    f.submit(form, { method: "post", encType: "multipart/form-data" });
+  }
+
+  return (
+    <div className="avatar-edit" role="group" aria-label="頭貼" aria-busy={busy}>
+      <Avatar name={me.name} avatarId={me.avatarId} />
+      <div className="row">
+        <label className="btn btn--line">
+          {/* 每次開啟前清掉，才能再選同一張 */}
+          <input type="file" accept="image/*" className="visually-hidden" disabled={busy}
+            onClick={(ev) => { ev.currentTarget.value = ""; }}
+            onChange={(ev) => { const file = ev.currentTarget.files?.[0]; if (file) open(file); }} />
+          {busy ? "處理中…" : "換照片"}
+        </label>
+        {me.avatarId && (
+          <button type="button" className="btn btn--quiet" disabled={busy}
+            onClick={() => f.submit({ intent: "remove-avatar" }, { method: "post" })}>
+            移除
+          </button>
+        )}
+      </div>
+      {unreadable && <p className="alert" role="alert">讀不到這張照片，請換一張試試</p>}
+      {!busy && <Alert data={f.data} />}
+      {img && <Suspense><Crop img={img} width={512} height={512} title="裁切頭貼" onClose={cropped} /></Suspense>}
+    </div>
+  );
+}
+
+export const userLoader = ({ params, request }: LoaderFunctionArgs) => load<PublicProfile>(request, `/api/users/${params.id}`);
+
+/** 公開的個人檔案：不顯示學號與缺席紀錄。 */
+export function UserPage() {
+  const p = useLoaderData<typeof userLoader>();
+  return (
+    <>
+      <title>{`${p.name} - KoiKoi`}</title>
+      <Head who={p} />
+      <Participation p={p} empty={<p>還沒有參與紀錄</p>} />
+    </>
   );
 }

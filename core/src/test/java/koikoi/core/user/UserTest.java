@@ -73,4 +73,21 @@ class UserTest {
         user.rename(" " + "名".repeat(30) + " ");
         assertEquals("名".repeat(30), user.getName());
     }
+
+    @Test
+    void editProfileValidatesBioAndKeepsOldValuesOnFailure() {
+        User user = student("U1", "B11234567");
+        user.editProfile("王小明", " 吉他社社長 ", true);
+        assertEquals("吉他社社長", user.getBio());
+        assertTrue(user.isPublicProfile());
+
+        assertThrows(ValidationException.class, () -> user.editProfile("王大明", "字".repeat(151), false));
+        assertThrows(ValidationException.class, () -> user.editProfile(" ", "", false));
+        assertEquals("王小明", user.getName());
+        assertTrue(user.isPublicProfile());
+
+        user.editProfile("王小明", null, false);
+        assertEquals("", user.getBio());
+        assertFalse(user.isPublicProfile());
+    }
 }

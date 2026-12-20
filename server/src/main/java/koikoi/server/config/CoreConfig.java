@@ -19,6 +19,7 @@ import koikoi.core.auth.MailSender;
 import koikoi.core.auth.OtpStore;
 import koikoi.core.checkin.RollingCode;
 import koikoi.core.notify.NotificationChannel;
+import koikoi.core.repository.AnnouncementRepository;
 import koikoi.core.repository.EventRepository;
 import koikoi.core.repository.MemberRepository;
 import koikoi.core.repository.RegistrationRepository;
@@ -26,6 +27,7 @@ import koikoi.core.repository.TicketRepository;
 import koikoi.core.repository.TransactionRunner;
 import koikoi.core.repository.UnitRepository;
 import koikoi.core.repository.UserRepository;
+import koikoi.core.service.AnnouncementService;
 import koikoi.core.service.AuthService;
 import koikoi.core.service.CheckInService;
 import koikoi.core.service.EventService;
@@ -99,6 +101,12 @@ public class CoreConfig {
     EventService eventService(EventRepository events, UnitRepository units, RegistrationRepository registrations,
             TransactionRunner tx, AuditLog audit, NotificationChannel notifications, Clock clock) {
         return new EventService(events, units, registrations, tx, audit, notifications, clock);
+    }
+
+    @Bean
+    AnnouncementService announcementService(AnnouncementRepository announcements, UnitRepository units,
+            TransactionRunner tx, AuditLog audit, Clock clock) {
+        return new AnnouncementService(announcements, units, tx, audit, clock);
     }
 
     @Bean
