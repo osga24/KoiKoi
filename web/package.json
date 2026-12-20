@@ -7,7 +7,7 @@
     "build": "tsc --noEmit && tsc -p tsconfig.node.json && vite build",
     "preview": "vite preview",
     "dev:lan": "vite --host --mode lan",
-    "tunnel": "cloudflared tunnel --no-autoupdate --url http://localhost:5173 --http-host-header localhost:5173",
+    "tunnel": "cloudflared tunnel --no-autoupdate run --url http://localhost:5173 --http-host-header localhost:5173 koikoi",
     "cover": "node cover.ts",
     "test": "node --test cover.test.ts"
   },

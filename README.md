@@ -20,6 +20,8 @@ cd web && pnpm install && pnpm dev   # 前端 http://localhost:5173，/api 轉�
 
 活動封面圖由另一個小服務即時產生（活動頁、列表縮圖與分享預覽），要看到圖就再開一個終端機：`cd web && pnpm cover`（:8081，`/covers` 由 Vite 轉過去）。沒開時頁面照常運作，只是沒有圖。開發伺服器也會替活動頁加上分享預覽，`pnpm tunnel` 的網址貼到 LINE 就看得到。
 
+沒裝 JDK 也可以：在根目錄執行 `make dev`，一次開後端、前端與封面服務，Ctrl+C 全部停止。後端在 Docker 裡用 JDK 25 執行，會讀 `.env` 裡有填值的設定（例如 SMTP），資料庫是 Compose 專案 `koikoi` 的 PostgreSQL。`make tunnel` 用 Cloudflare 具名通道 `koikoi` 把前端開到 https://koi.ga24.me，要先在建立通道的帳號下執行過 `cloudflared tunnel login`。
+
 用 iPhone 測試（相機需要 HTTPS）：`pnpm dev:lan`，手機開 `https://<電腦的區網 IP>:5173`，略過自簽憑證警告。
 
 ```sh
