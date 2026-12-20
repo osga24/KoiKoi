@@ -34,6 +34,8 @@ cd web && pnpm test         # 封面服務的測試
 
 推播（活動時間、地點變更與取消）只在 HTTPS 而且加入主畫面後才收得到，iPhone 要用有正式憑證的網址測試，`pnpm dev:lan` 的自簽憑證不行。沒設定金鑰時用暫時金鑰，重啟後要重新開啟通知；正式環境用 `npx web-push generate-vapid-keys` 產生，設定方式見 `.env.example`。
 
+新增或編輯活動時可以讓 Gemini 撰寫說明、產生圖片，內容只會填進表單，主辦者確認後才會存檔。要用這個功能，先在 Google AI Studio 建立金鑰，設定到 `KOIKOI_GEMINI_API_KEY`；沒設定時不會出現 AI 按鈕。產生圖片要付費，每張約 US$0.034。主辦者也可以上傳自己的圖片，不需要金鑰；圖片會裁成正方形，放在活動封面的右半邊和列表縮圖。
+
 開發模式不寄信，驗證碼印在 server log。示範資料只在第一次啟動時載入，時間以當下為準；想重來就 `docker compose down -v`。
 
 | 示範帳號 | 身分 |

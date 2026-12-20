@@ -39,9 +39,13 @@ function Shell() {
       <header className="bar">
         <Link to="/" className="wordmark" viewTransition><img src="/icon.png" alt="" width="28" height="28" />KoiKoi</Link>
         <nav aria-label="主要" className="tabs" style={{ "--tabs": menu.length } as CSSProperties}>
-          {menu.map((m) => (
-            <NavLink key={m.key} to={m.path} end={m.path === "/"} viewTransition><Icon name={TAB_ICONS[m.key]} />{m.label}</NavLink>
-          ))}
+          {menu.map((m) => {
+            const tab = <><Icon name={TAB_ICONS[m.key]} />{m.label}</>;
+            // 單位管理是從「管理」進去的，分頁列也停在「管理」
+            return m.key === "MANAGE" && pathname.startsWith("/admin/")
+              ? <Link key={m.key} to={m.path} className="active" aria-current="page" viewTransition>{tab}</Link>
+              : <NavLink key={m.key} to={m.path} end={m.path === "/"} viewTransition>{tab}</NavLink>;
+          })}
         </nav>
       </header>
       <main className="page" id="main">

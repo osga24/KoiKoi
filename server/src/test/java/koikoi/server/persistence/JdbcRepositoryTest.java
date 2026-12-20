@@ -73,7 +73,7 @@ class JdbcRepositoryTest {
 
     @Test
     void flywayAppliesSchema() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("2");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("3");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -174,6 +174,22 @@ class JdbcRepositoryTest {
         assertThat(events.findById(event.getId()).orElseThrow().isCancelled()).isTrue();
         assertThat(events.findUpcoming(NOW)).doesNotContain(event);
         assertThat(events.findById("E0")).isEmpty();
+    }
+
+    @Test
+    void eventImageIdRoundTrips() {
+        Staff organizer = staff();
+        jdbc.sql("INSERT INTO images (id, created_by, created_at, content_type, content)"
+                + " VALUES ('IMG-ROUND-TRIP', ?, now(), 'image/png', ?)").params(organizer.getId(), new byte[] {1})
+                .update();
+        Event event = event(unit(), organizer, 10, NOW.plusDays(1));
+        assertThat(events.findById(event.getId()).orElseThrow().getImageId()).isNull();
+
+        event.edit(new EventDetails("測試活動", "", "活動中心", event.getStartTime(), event.getEndTime(), 10, null,
+                "IMG-ROUND-TRIP"), NOW);
+        events.save(event);
+
+        assertThat(events.findById(event.getId()).orElseThrow().getImageId()).isEqualTo("IMG-ROUND-TRIP");
     }
 
     @Test
@@ -363,7 +379,7 @@ class JdbcRepositoryTest {
     /** 用載入用的建構子，才能建立已經開始的活動。 */
     private Event event(Unit unit, User creator, int capacity, LocalDateTime start) {
         Event event = new Event(events.nextId(), unit, new EventDetails("測試活動", "", "活動中心",
-                start, start.plusHours(2), capacity, new BigDecimal("1.5")), false, creator.getId(), NOW, NOW, 0, 0);
+                start, start.plusHours(2), capacity, new BigDecimal("1.5"), null), false, creator.getId(), NOW, NOW, 0, 0);
         events.save(event);
         return event;
     }

@@ -200,7 +200,7 @@ class EventServiceTest {
         service.register(alice, party.getId());
 
         service.edit(organizer, party.getId(), new EventDetails("社課", "改了說明", "EN101", party.getStartTime(),
-                party.getEndTime(), 5, null));
+                party.getEndTime(), 5, null, null));
 
         assertEquals("改了說明", service.find(party.getId()).getDescription());
         assertTrue(notifications.sent.isEmpty());
@@ -267,6 +267,6 @@ class EventServiceTest {
 
     private static EventDetails withLocation(Event event, String location) {
         return new EventDetails(event.getTitle(), event.getDescription(), location, event.getStartTime(),
-                event.getEndTime(), event.getCapacity(), event.getCreditHours());
+                event.getEndTime(), event.getCapacity(), event.getCreditHours(), event.getImageId());
     }
 }

@@ -3,7 +3,7 @@ export const W = 1200;
 export const H = 630;
 export const EVENT_PAGE = /^\/events\/([A-Za-z0-9]{1,32})\/?$/;
 
-export type Ev = { id: string; title: string; unit: { name: string; color: string }; location: string; startTime: string; endTime: string };
+export type Ev = { id: string; title: string; unit: { name: string; color: string }; location: string; startTime: string; endTime: string; imageId?: string | null };
 
 // 後端給台北時間、不帶時區；當成 UTC 解析再用 UTC 格式化，結果和主機時區無關
 const dayFmt = new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", weekday: "short", timeZone: "UTC" });

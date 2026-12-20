@@ -10,5 +10,5 @@
     "erasableSyntaxOnly": true,
     "verbatimModuleSyntax": true
   },
-  "include": ["cover.ts", "cover.test.ts", "og.ts"]
+  "include": ["cover.ts", "cover.test.ts", "og.ts", "markdown.test.ts"]
 }

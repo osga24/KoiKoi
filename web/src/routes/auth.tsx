@@ -2,12 +2,13 @@ import { Form, Link, redirect, useActionData, useSearchParams, type ActionFuncti
 import { api, failure, getSession, safeNext, type Me } from "../api";
 import { Alert, Submit } from "../ui";
 
-const DOMAIN = "@yuntech.edu.tw";
+export const DOMAIN = "@yuntech.edu.tw";
+// 只打帳號就補上學校網域，打完整信箱也收
+export const schoolEmail = (account: string) => account.includes("@") ? account : account + DOMAIN;
 
 export async function loginAction({ request }: ActionFunctionArgs) {
   const form = await request.formData();
-  const account = String(form.get("email")).trim();
-  const email = account.includes("@") ? account : account + DOMAIN;
+  const email = schoolEmail(String(form.get("email")).trim());
   try {
     await api("/api/auth/code", { method: "POST", body: { email } });
   } catch (e) {

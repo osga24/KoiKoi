@@ -20,7 +20,7 @@ public class SecurityConfig {
         http.authorizeHttpRequests(auth -> auth
                         // 單一路徑段的 *，不會放行 /api/events/{id}/check-ins/**
                         .requestMatchers(HttpMethod.GET, "/api/session", "/api/events", "/api/events/*",
-                                "/api/units", "/api/units/*").permitAll()
+                                "/api/units", "/api/units/*", "/api/images/*").permitAll()
                         .requestMatchers(HttpMethod.POST, "/api/auth/code", "/api/auth/verify").permitAll()
                         .requestMatchers("/api/**").authenticated()
                         // API 以外只有前端靜態檔與錯誤頁

@@ -11,7 +11,7 @@ export type EventSummary = {
   status: EventStatus; statusLabel: string;
 };
 export type EventDetail = EventSummary & {
-  description: string; canManage: boolean; canRegister: boolean; canCancel: boolean;
+  description: string; imageId: string | null; canManage: boolean; canRegister: boolean; canCancel: boolean;
   registration: { active: boolean; registeredAt: string; checkedInAt: string | null } | null;
 };
 export type MenuItem = { key: "EXPLORE" | "MY_EVENTS" | "MANAGE" | "PROFILE"; label: string; path: string };
@@ -47,7 +47,7 @@ export async function api<T = void>(path: string, init: { method?: string; body?
   const method = init.method ?? "GET";
   const headers: Record<string, string> = { Accept: "application/json" };
   let body: BodyInit | undefined;
-  if (init.body instanceof FormData) body = init.body;
+  if (init.body instanceof FormData || init.body instanceof Blob) body = init.body;
   else if (init.body !== undefined) {
     body = JSON.stringify(init.body);
     headers["Content-Type"] = "application/json";

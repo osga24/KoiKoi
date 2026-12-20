@@ -11,7 +11,7 @@ import org.springframework.boot.context.properties.ConfigurationProperties;
  * @param mailFrom     寄件者；空白時使用 SMTP 帳號
  */
 @ConfigurationProperties("koikoi")
-public record KoikoiProperties(String schoolDomain, String mailFrom, Push push) {
+public record KoikoiProperties(String schoolDomain, String mailFrom, Push push, Ai ai) {
     /**
      * @param publicKey  VAPID 公鑰（base64url，未壓縮的 65 bytes）；與私鑰任一空白時用暫時金鑰
      * @param privateKey VAPID 私鑰（base64url，32 bytes）
@@ -19,5 +19,15 @@ public record KoikoiProperties(String schoolDomain, String mailFrom, Push push) 
      * @param hosts      允許的推播服務主機；訂閱網址的主機名要相同，或以「.主機」結尾
      */
     public record Push(String publicKey, String privateKey, String subject, List<String> hosts) {
+    }
+
+    /**
+     * @param apiKey       Gemini API 金鑰；空白時關閉 AI 功能
+     * @param baseUrl      Gemini API 網址，測試時換成假伺服器
+     * @param textModel    寫活動介紹的模型
+     * @param imageModel   產生活動圖片的模型
+     * @param imagesPerDay 每人 24 小時內最多產生幾張圖片
+     */
+    public record Ai(String apiKey, String baseUrl, String textModel, String imageModel, int imagesPerDay) {
     }
 }

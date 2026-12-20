@@ -1,5 +1,5 @@
-import { useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Form, Link, useNavigation, useRouteLoaderData } from "react-router";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
+import { Form, Link, useActionData, useNavigation, useRouteLoaderData } from "react-router";
 import type { EventSummary, Failure, Me, UnitRef } from "./api";
 
 export const useMe = () => (useRouteLoaderData("root") as { user: Me | null }).user;
@@ -181,6 +181,50 @@ export function Confirm({ label, ariaLabel, title, confirm, intent, children, cl
           <div className="row">
             <button type="button" className="btn btn--line" data-safe onClick={() => ref.current?.close()}>返回</button>
             <button type="submit" className="btn btn--danger" name="intent" value={intent}>{confirm}</button>
+          </div>
+        </Form>
+      </dialog>
+    </>
+  );
+}
+
+/** 對話框裡的表單：失敗時留著顯示自己的錯誤，成功才關。 */
+export function Sheet({ label, submit, intent, encType, className = "btn", children }: {
+  label: string; submit: string; intent: string; encType?: "multipart/form-data"; className?: string; children: ReactNode;
+}) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const id = useId();
+  const data = useActionData();
+  const { state } = useNavigation();
+  const sent = useRef(false);
+  const [error, setError] = useState<unknown>(null);
+  // 同一頁可能有好幾個對話框，只認自己送出的那一次結果
+  useEffect(() => {
+    if (state !== "idle" || !sent.current) return;
+    sent.current = false;
+    if ((data as Failure | undefined)?.error) {
+      setError(data);
+    } else {
+      ref.current?.querySelector("form")?.reset();
+      ref.current?.close();
+    }
+  }, [state, data]);
+  const open = () => {
+    setError(null);
+    ref.current?.showModal();
+    ref.current?.querySelector<HTMLElement>("input, select, textarea")?.focus();
+  };
+  return (
+    <>
+      <button type="button" className={className} onClick={open}>{label}</button>
+      <dialog ref={ref} className="confirm" aria-labelledby={id}>
+        <Form method="post" encType={encType} onSubmit={() => { sent.current = true; }}>
+          <h2 id={id}>{label}</h2>
+          <Alert data={error} />
+          {children}
+          <div className="row">
+            <button type="button" className="btn btn--line" onClick={() => ref.current?.close()}>取消</button>
+            <Submit name="intent" value={intent}>{submit}</Submit>
           </div>
         </Form>
       </dialog>

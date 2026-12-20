@@ -89,11 +89,12 @@ public class BrowseApi {
         }
     }
 
-    public record EventDetail(@JsonUnwrapped EventSummary summary, String description, boolean canManage,
-            MyRegistration registration, boolean canRegister, boolean canCancel) {
+    public record EventDetail(@JsonUnwrapped EventSummary summary, String description, String imageId,
+            boolean canManage, MyRegistration registration, boolean canRegister, boolean canCancel) {
         static EventDetail of(EventView v, LocalDateTime now) {
             Registration r = v.registration();
-            return new EventDetail(EventSummary.of(v.event(), now), v.event().getDescription(), v.canManage(),
+            return new EventDetail(EventSummary.of(v.event(), now), v.event().getDescription(),
+                    v.event().getImageId(), v.canManage(),
                     r == null ? null : new MyRegistration(r.isActive(), r.getRegisteredAt(), r.getCheckedInAt()),
                     v.canRegister(), v.canCancel());
         }

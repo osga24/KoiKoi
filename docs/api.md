@@ -27,7 +27,7 @@ type Problem = {
 | 404 | 找不到（`NotFoundException`） |
 | 409 | 已報到；或兩個請求同時寫入同一筆資料 |
 | 422 | 其他業務規則（欄位驗證、額滿、驗證碼錯誤……）；JSON 格式或欄位型別錯誤也是 422 |
-| 503 | 寄信失敗 |
+| 503 | 寄信失敗；AI 服務無法使用或沒有產生內容 |
 
 ## 共用型別
 
@@ -60,7 +60,8 @@ type EventSummary = {
 };
 
 type EventDetail = EventSummary & {
-  description: string;
+  description: string;     // Markdown 原文；前端標題一律縮成小標，連結限 http(s)、圖片限 https，HTML 照原文顯示
+  imageId: string | null;  // 活動圖片，顯示用 /api/images/{imageId}；沒有圖片為 null
   canManage: boolean;      // 目前使用者可以編輯、看名單、掃描
   registration: {          // 目前使用者在這場活動的報名；沒報名或未登入為 null
     active: boolean;       // false = 已取消
@@ -180,12 +181,48 @@ type CheckInResult = { name: string; studentId: string; checkedInAt: string; che
 type EventInput = {
   title: string; description: string; location: string;
   startTime: string; endTime: string; capacity: number; creditHours: number | null;
+  imageId: string | null;  // null = 沒有圖片；只能用自己新增（上傳或 AI 產生）的圖片，或活動原本的圖片，否則 422
 };
 type Guest = {
   userId: string; studentId: string; name: string; email: string;
   registeredAt: string; checkedInAt: string | null; checkInType: "QR" | "MANUAL" | null; checkInLabel: string | null;
 };
 ```
+
+## 活動圖片
+
+主辦者自己上傳的圖片。前端先把最長邊縮到 1600、轉成 JPEG 再送出；存檔時放進 `EventInput.imageId`。
+圖片在封面右邊的方塊、列表縮圖都裁成正方形（從中間裁）。
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| POST | `/api/manage/images?unitId=` | 圖片本身（`Content-Type: image/jpeg` 或 `image/png`） | `{ imageId }`；權限同編輯該單位的活動 |
+| GET | `/api/images/{id}` | | 圖片本身（不需登入），可永久快取；找不到為 404 |
+
+- 422 的情況：
+  - 不是 JPEG 或 PNG，或超過 5 MB：「只能上傳 5 MB 以內的 JPEG 或 PNG 圖片」
+  - 24 小時內新增的圖片（上傳和 AI 產生合計）達 `koikoi.ai.images-per-day` 張（預設 20）：「今天新增圖片的次數已達上限，明天再試」
+  - 建立/編輯活動時，`imageId` 不是自己新增的、也不是活動原本的圖片，或草稿已被清掉：「圖片已失效，請重新選擇」
+- 沒有被活動用到的圖片草稿，超過一天後會刪除。
+
+## AI 草稿
+
+AI 只回傳草稿，不會存檔；主辦者確認後再用上面的建立/編輯活動存檔（圖片放進 `EventInput.imageId`）。
+請求都是 `EventInput & { unitId }`，欄位可以是 null 或空字串，只有 `unitId` 必填；權限同編輯該單位的活動。
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| GET | `/api/manage/ai` | | `{ enabled: boolean }`：伺服器有設定 Gemini 金鑰；false 時不顯示 AI 按鈕 |
+| POST | `/api/manage/ai/description` | `EventInput & { unitId }` | `{ title, description }`：有填標題時原樣傳回；沒填時由 AI 提出（50 字內）。說明 2000 字內 |
+| POST | `/api/manage/ai/image` | `EventInput & { unitId }` | `{ imageId }`：正方形圖片（JPEG 或 PNG），和上傳的圖片共用每天的上限 |
+
+- 422 的情況：
+  - 標題和說明都是空白：「先填活動名稱或幾個重點」
+  - 圖片每天的上限，同上面的「活動圖片」
+- 503 的情況：
+  - 伺服器沒有設定金鑰：「AI 功能尚未啟用」
+  - Gemini 回應錯誤或逾時：「AI 服務暫時無法使用，請稍後再試」
+  - Gemini 沒有產生內容（例如被安全機制擋下）：「AI 沒有產生內容，請調整內容後再試」
 
 ## 管理員（ADM）
 

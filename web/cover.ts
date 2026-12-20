@@ -26,7 +26,8 @@ export const glyph = (title: string) => title.match(/[\p{L}\p{N}]/u)?.[0] ?? "K"
 const box = (style: Node["style"], children: Node[]): Node => ({ type: "container", style, children });
 const text = (text: string, style: Node["style"]): Node => ({ type: "text", text, style });
 
-export function cover(e: Cover, icon: Uint8Array): Node {
+// 有活動圖片時放在右邊方塊取代大字，不是正方形就從中間裁
+export function cover(e: Cover, icon: Uint8Array, art?: Uint8Array): Node {
   const bg = /^#[0-9a-f]{6}$/i.test(e.unit.color) ? e.unit.color : ACCENT;
   const fg = textOn(bg);
   return box({ width: W, height: H, display: "flex", backgroundColor: bg, color: fg, fontFamily: "Noto Sans TC" }, [
@@ -44,7 +45,7 @@ export function cover(e: Cover, icon: Uint8Array): Node {
     box({
       width: H, height: H, display: "flex", alignItems: "center", justifyContent: "center",
       backgroundColor: fg === INK ? "rgba(255,255,255,0.2)" : "rgba(0,0,0,0.14)",
-    }, [text(glyph(e.title), { fontSize: 400, fontWeight: 700, lineHeight: 1 })]),
+    }, [art ? { type: "image", src: art, width: H, height: H, style: { objectFit: "cover" } } : text(glyph(e.title), { fontSize: 400, fontWeight: 700, lineHeight: 1 })]),
   ]);
 }
 
@@ -66,7 +67,7 @@ async function fontFaces(weight: number) {
 const fonts = [...(await fontFaces(400)), ...(await fontFaces(700))];
 const icon = await readFile(new URL("./public/icon.png", import.meta.url));
 
-export const renderCover = (e: Cover) => render(cover(e, icon), { width: W, height: H, format: "png", fonts });
+export const renderCover = (e: Cover, art?: Uint8Array) => render(cover(e, icon, art), { width: W, height: H, format: "png", fonts });
 
 // .env 裡留空的值當成沒設定
 const API = process.env.KOIKOI_API || "http://localhost:8080";
@@ -74,6 +75,11 @@ const PUBLIC_URL = process.env.KOIKOI_PUBLIC_URL;
 const INDEX = new URL(`${process.env.KOIKOI_WEB_DIST || "./dist"}/`.replace(/\/+$/, "/"), import.meta.url);
 
 const fetchEvent = (id: string) => fetchFrom(API, id);
+async function fetchArt(imageId: string) {
+  const res = await fetch(`${API}/api/images/${encodeURIComponent(imageId)}`, { signal: AbortSignal.timeout(5000) });
+  if (!res.ok) throw new Error(`image ${res.status}`);
+  return new Uint8Array(await res.arrayBuffer());
+}
 
 // shortcut: 整包清空而不是 LRU，活動數上千時再換
 // ETag 加上啟動時間：改了封面樣式重啟後，瀏覽器不會拿舊圖的 304
@@ -90,14 +96,14 @@ const server = createServer(async (req, res) => {
     } else if (img) {
       const e = await fetchEvent(img[1]);
       if (!e) return void res.writeHead(404).end();
-      const fields: Cover = { id: e.id, title: e.title, unit: e.unit, location: e.location, startTime: e.startTime, endTime: e.endTime };
+      const fields: Cover = { id: e.id, title: e.title, unit: e.unit, location: e.location, startTime: e.startTime, endTime: e.endTime, imageId: e.imageId };
       const etag = `"${createHash("sha1").update(BOOT + JSON.stringify(fields)).digest("base64url")}"`;
       const headers = { ETag: etag, "Cache-Control": "public, max-age=60, stale-while-revalidate=600" };
       if (req.headers["if-none-match"] === etag) return void res.writeHead(304, headers).end();
       let hit = covers.get(e.id);
       if (hit?.etag !== etag) {
         if (covers.size >= 500) covers.clear();
-        hit = { etag, png: await renderCover(fields) };
+        hit = { etag, png: await renderCover(fields, e.imageId ? await fetchArt(e.imageId) : undefined) };
         covers.set(e.id, hit);
       }
       res.writeHead(200, { ...headers, "Content-Type": "image/png", "Content-Length": hit.png.byteLength });

@@ -199,7 +199,7 @@ class EventTest {
 
         @Test
         void locationRequired() {
-            assertInvalid(new EventDetails("社課", "", " ", START, END, 10, null));
+            assertInvalid(new EventDetails("社課", "", " ", START, END, 10, null, null));
         }
 
         @Test
@@ -234,6 +234,19 @@ class EventTest {
         @Test
         void creditHoursOptional() {
             assertNull(Event.create("E1", unit, withHours(null), "U0", T0).getCreditHours());
+        }
+
+        @Test
+        void imageIdKeptThroughCreateAndEdit() {
+            Event e = Event.create("E1", unit, new EventDetails("社課", "", "EN101", START, END, 10, null, "IMG1"),
+                    "U0", T0);
+            assertEquals("IMG1", e.getImageId());
+            assertEquals("IMG1", e.getDetails().imageId());
+
+            e.edit(new EventDetails("社課", "", "EN101", START, END, 10, null, "IMG2"), T0);
+            assertEquals("IMG2", e.getImageId());
+            e.edit(details(START, 10), T0);
+            assertNull(e.getImageId());
         }
 
         @Test

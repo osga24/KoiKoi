@@ -51,7 +51,7 @@ public final class Fixtures {
 
     public static EventDetails details(String title, LocalDateTime start, LocalDateTime end, int capacity,
             BigDecimal creditHours) {
-        return new EventDetails(title, "說明", "EN101", start, end, capacity, creditHours);
+        return new EventDetails(title, "說明", "EN101", start, end, capacity, creditHours, null);
     }
 
     /** 新活動，報名紀錄已載入（空的）。 */

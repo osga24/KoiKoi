@@ -49,7 +49,7 @@ public class JdbcEventRepository extends JdbcRepository<String, Event> implement
     static Event mapEvent(ResultSet rs) throws SQLException {
         EventDetails details = new EventDetails(rs.getString("title"), rs.getString("description"),
                 rs.getString("location"), time(rs, "start_time"), time(rs, "end_time"),
-                rs.getInt("capacity"), rs.getBigDecimal("credit_hours"));
+                rs.getInt("capacity"), rs.getBigDecimal("credit_hours"), rs.getString("image_id"));
         return new Event(rs.getString("id"), JdbcUnitRepository.mapUnit(rs, "unit_"), details,
                 rs.getBoolean("cancelled"), rs.getString("created_by"), time(rs, "created_at"),
                 time(rs, "updated_at"), rs.getInt("registered_count"), rs.getInt("checked_in_count"));
@@ -67,6 +67,7 @@ public class JdbcEventRepository extends JdbcRepository<String, Event> implement
         p.put("end_time", time(event.getEndTime()));
         p.put("capacity", event.getCapacity());
         p.put("credit_hours", event.getCreditHours());
+        p.put("image_id", event.getImageId());
         p.put("cancelled", event.isCancelled());
         p.put("created_by", event.getCreatedBy());
         p.put("created_at", time(event.getCreatedAt()));

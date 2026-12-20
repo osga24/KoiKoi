@@ -150,6 +150,8 @@
 | EVT-07 | 候補名單與自動遞補 | M2 |
 | EVT-08 | 發訊息給所有報名者 | M2 |
 | EVT-09 | 報名自訂問題（例：葷素）、需核准的活動 | M3 |
+| EVT-10 | AI 協助撰寫活動介紹與產生圖片：只產生草稿，主辦者確認後才存檔；圖片每人每天有上限 | M1 |
+| EVT-11 | 主辦者上傳活動圖片：裁成正方形放在封面右半邊與列表縮圖；和 AI 圖片共用每天的上限 | M1 |
 
 ### 4.4 瀏覽（BRW）
 
@@ -417,6 +419,7 @@ koikoi/
 | 寄信 | Spring Boot Mail；M2 改用交易型寄信服務（設定 SPF / DKIM） | 個人 Gmail 每日寄送量有限，且容易被當成垃圾信 |
 | 推播 | `com.interaso:webpush`（VAPID、aes128gcm），只依賴 kotlin-stdlib，加密用 JDK 內建 | `nl.martijndwars:web-push` 還綁著 2021 年的 BouncyCastle 1.70 |
 | QR code | 現成的 JavaScript 產生與解碼函式庫 | Safari 沒有 `BarcodeDetector` |
+| AI 草稿 | Gemini Interactions API，以 JDK `HttpClient` 呼叫（store: false） | 只有兩個請求，不值得多一個 SDK 依賴 |
 | 測試 | JUnit；`core` 時間相關邏輯注入 `java.time.Clock`；資料庫測試用 Testcontainers | |
 
 ---
@@ -433,7 +436,8 @@ koikoi/
 | `admins` | email、granted_by、granted_at | 加上環境變數的初始名單 |
 | `units` | id、name、type、description、color、active、created_at | name 唯一 |
 | `unit_members` | unit_id、email、granted_by、granted_at | (unit_id, email) 唯一；以信箱指派，可早於首次登入 |
-| `events` | id、unit_id、title、description、location、start_time、end_time、capacity、credit_hours、cancelled、created_by、created_at、updated_at | capacity ≥ 1；end_time > start_time |
+| `events` | id、unit_id、title、description、location、start_time、end_time、capacity、credit_hours、image_id、cancelled、created_by、created_at、updated_at | capacity ≥ 1；end_time > start_time；image_id 參照 `images`，可為 null |
+| `images` | id、created_by、created_at、content_type、content（bytea） | 活動圖片（主辦者上傳或 AI 產生）；沒有活動用到的草稿超過一天刪除 |
 | `registrations` | event_id、user_id、status（`REGISTERED` / `CANCELLED`）、registered_at、cancelled_at、checked_in_at、check_in_type（`QR` / `MANUAL`）、checked_in_by | (event_id, user_id) 唯一 |
 | `tickets` | ticket_id、user_id、last_used_step；M2 加上 public_key、bound_at、revoked_at | 每人最多一張有效票 |
 | `audit_log` | time、actor、action、target、detail | 應用程式只新增，不提供修改與刪除 |
@@ -484,7 +488,7 @@ koikoi/
 | 欄位 | 規則 |
 |---|---|
 | 標題 | 必填，50 字以內 |
-| 說明 | 選填，2000 字以內 |
+| 說明 | 選填，2000 字以內；支援 Markdown：標題一律縮成同一級小標，連結限 http(s)、圖片限 https，表格與程式碼過寬時自己左右捲動；HTML 照原文顯示 |
 | 地點 | 必填 |
 | 開始時間 | 必填，建立與編輯時都須晚於現在 |
 | 結束時間 | 必填，晚於開始時間 |

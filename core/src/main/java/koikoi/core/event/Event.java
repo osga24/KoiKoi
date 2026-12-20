@@ -41,6 +41,7 @@ public class Event implements Registerable {
     private LocalDateTime endTime;
     private int capacity;
     private BigDecimal creditHours;
+    private String imageId;
     private boolean cancelled;
     private final String createdBy;
     private final LocalDateTime createdAt;
@@ -248,10 +249,11 @@ public class Event implements Registerable {
         endTime = d.endTime();
         capacity = d.capacity();
         creditHours = d.creditHours();
+        imageId = d.imageId();
     }
 
     public EventDetails getDetails() {
-        return new EventDetails(title, description, location, startTime, endTime, capacity, creditHours);
+        return new EventDetails(title, description, location, startTime, endTime, capacity, creditHours, imageId);
     }
 
     public String getId() {
@@ -289,6 +291,11 @@ public class Event implements Registerable {
     /** 可能為 null（沒有設定認證時數）。 */
     public BigDecimal getCreditHours() {
         return creditHours;
+    }
+
+    /** 可能為 null（沒有圖片）。 */
+    public String getImageId() {
+        return imageId;
     }
 
     public boolean isCancelled() {

@@ -1,6 +1,8 @@
+import { useState } from "react";
 import { Form, Link, redirect, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { api, failure, load, type Unit, type UnitType } from "../api";
-import { Alert, Confirm, Submit, UnitMark, day } from "../ui";
+import { Alert, Confirm, Sheet, Submit, UnitMark, day } from "../ui";
+import { DOMAIN, schoolEmail } from "./auth";
 
 const TYPES: [UnitType, string][] = [
   ["ADMINISTRATIVE", "行政單位"], ["DEPARTMENT", "系所"], ["STUDENT_ASSOCIATION", "學生自治組織"], ["CLUB", "社團"],
@@ -57,44 +59,52 @@ function UnitFields({ unit }: { unit?: Unit }) {
 export function Units() {
   const units = useLoaderData<typeof unitsLoader>();
   const data = useActionData<typeof unitsAction>();
+  const [q, setQ] = useState("");
+  const query = q.trim().toLowerCase();
+  const shown = units.filter((u) => u.name.toLowerCase().includes(query));
   return (
     <>
       <title>單位管理 - KoiKoi</title>
-      <div className="page-head"><h1>單位管理</h1></div>
-      {units.length === 0 ? (
-        <div className="empty"><p>還沒有單位</p></div>
-      ) : (
-        <ul className="list units">
-          {units.map((u) => (
-            <li key={u.id}>
-              <Link to={`/admin/units/${u.id}`}><UnitMark unit={u} />{u.name}</Link>
-              <span className="meta">{u.typeLabel}</span>
-              {!u.active && <span className="tag" data-status="CANCELLED">停用</span>}
-            </li>
-          ))}
-        </ul>
-      )}
-      <div className="split">
-        <section className="block">
-          <h2>新增單位</h2>
-          <Form method="post" className="stack">
-            {data && !("added" in data) && <Alert data={data} />}
-            <UnitFields />
-            <Submit name="intent" value="create">新增</Submit>
-          </Form>
-        </section>
-        <section className="block">
-          <h2>匯入主辦者</h2>
-          <Form method="post" encType="multipart/form-data" className="stack">
+      <div className="page-head row">
+        <h1>單位管理</h1>
+        <div className="row">
+          <Sheet label="匯入主辦者" submit="匯入" intent="import" encType="multipart/form-data" className="btn btn--line">
             <div className="field">
               <label htmlFor="file">CSV 檔（單位名稱、單位類型、主辦者信箱）</label>
               <input id="file" name="file" type="file" accept=".csv,text/csv" required />
             </div>
-            <Submit name="intent" value="import">匯入</Submit>
-            {data && "added" in data && <p className="state" data-tone="ok" role="status">新增 {data.added} 位主辦者</p>}
-          </Form>
-        </section>
+          </Sheet>
+          <Sheet label="新增單位" submit="新增" intent="create"><UnitFields /></Sheet>
+        </div>
       </div>
+      {data && "added" in data && <p className="state" data-tone="ok" role="status">新增 {data.added} 位主辦者</p>}
+      {units.length === 0 ? (
+        <div className="empty"><p>還沒有單位</p></div>
+      ) : (
+        <>
+          <search className="search">
+            <label className="visually-hidden" htmlFor="q">搜尋單位</label>
+            <input id="q" type="search" value={q} onChange={(e) => setQ(e.target.value)} placeholder="搜尋單位" enterKeyHint="search" autoComplete="off" />
+          </search>
+          {shown.length === 0 && <div className="empty"><p>找不到「{q.trim()}」</p></div>}
+          {TYPES.map(([type, label]) => {
+            const group = shown.filter((u) => u.type === type).sort((a, b) => Number(b.active) - Number(a.active));
+            return group.length > 0 && (
+              <section key={type} className="unit-group">
+                <h2>{label}</h2>
+                <ul className="list units">
+                  {group.map((u) => (
+                    <li key={u.id}>
+                      <Link to={`/admin/units/${u.id}`}><UnitMark unit={u} />{u.name}</Link>
+                      {!u.active && <span className="tag" data-status="CANCELLED">停用</span>}
+                    </li>
+                  ))}
+                </ul>
+              </section>
+            );
+          })}
+        </>
+      )}
     </>
   );
 }
@@ -117,7 +127,7 @@ export async function unitAction({ params, request }: ActionFunctionArgs) {
       case "save": await api(base, { method: "PUT", body: unitInput(form) }); return { saved: true };
       case "deactivate": await api(`${base}/active`, { method: "PUT", body: { active: false } }); return null;
       case "activate": await api(`${base}/active`, { method: "PUT", body: { active: true } }); return null;
-      case "add": await api(`${base}/members`, { method: "POST", body: { email: String(form.get("email")).trim() } }); return { added: true };
+      case "add": await api(`${base}/members`, { method: "POST", body: { email: schoolEmail(String(form.get("email")).trim()) } }); return { added: true };
       case "remove": await api(`${base}/members/${encodeURIComponent(String(form.get("email")))}`, { method: "DELETE" }); return null;
     }
     return null;
@@ -147,8 +157,10 @@ export function UnitAdmin() {
             <ul className="list members">
               {members.map((m) => (
                 <li key={m.email}>
-                  <span>{m.email}</span>
-                  <span className="meta">{day(m.grantedAt)}</span>
+                  <div>
+                    <p>{m.email}</p>
+                    <p className="meta">{day(m.grantedAt)}</p>
+                  </div>
                   <Confirm label="移除" ariaLabel={`移除 ${m.email}`} title={`移除 ${m.email}？`} confirm="移除" intent="remove" className="btn btn--quiet">
                     <input type="hidden" name="email" value={m.email} />
                   </Confirm>
@@ -159,7 +171,11 @@ export function UnitAdmin() {
           <Form method="post" className="inline-form" key={data && "added" in data ? members.length : "add"}>
             <div className="field">
               <label htmlFor="email">信箱</label>
-              <input id="email" name="email" type="email" required autoComplete="off" />
+              <div className="affix">
+                <input id="email" name="email" autoComplete="off" autoCapitalize="none" autoCorrect="off" spellCheck={false}
+                  aria-describedby="email-domain" required />
+                <span id="email-domain">{DOMAIN}</span>
+              </div>
             </div>
             <Submit className="btn btn--line" name="intent" value="add">加入</Submit>
           </Form>

@@ -1,0 +1,287 @@
+package koikoi.server;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.content;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+import java.io.IOException;
+import java.io.UncheckedIOException;
+import java.net.InetSocketAddress;
+import java.nio.charset.StandardCharsets;
+import java.time.Clock;
+import java.time.LocalDateTime;
+import java.time.temporal.ChronoUnit;
+import java.util.Base64;
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.BlockingQueue;
+import java.util.concurrent.LinkedBlockingQueue;
+
+import org.junit.jupiter.api.AfterAll;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.http.MediaType;
+import org.springframework.jdbc.core.simple.JdbcClient;
+import org.springframework.test.context.DynamicPropertyRegistry;
+import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.test.web.servlet.ResultActions;
+
+import com.jayway.jsonpath.JsonPath;
+import com.sun.net.httpserver.Headers;
+import com.sun.net.httpserver.HttpServer;
+
+import koikoi.core.service.UnitService;
+import koikoi.core.unit.Unit;
+import koikoi.core.unit.UnitType;
+import koikoi.core.user.AdminRole;
+import koikoi.core.user.Staff;
+
+/** AI 草稿 API：Gemini 換成假伺服器，檢查送出的請求與各種回應的處理。 */
+class AiTest extends ApiTestSupport {
+    private static final byte[] PNG = {(byte) 0x89, 'P', 'N', 'G', 0x0D, 0x0A, 0x1A, 0x0A, 1, 2, 3};
+    private static final String TEXT_REPLY = """
+            {"id":"t1","status":"completed","steps":[{"type":"model_output","content":[{"type":"text",
+             "text":"{\\"title\\":\\"AI 標題\\",\\"description\\":\\"%s\\"}"}]}]}
+            """.formatted("介紹".repeat(1100));
+    private static final String IMAGE_REPLY = """
+            {"id":"i1","status":"completed","steps":[{"type":"model_output","content":[{"type":"image",
+             "data":"%s","mime_type":"image/png"}]}]}
+            """.formatted(Base64.getEncoder().encodeToString(PNG));
+
+    record Request(String path, Headers headers, String body) {
+    }
+
+    static final BlockingQueue<Request> requests = new LinkedBlockingQueue<>();
+    static volatile int replyStatus = 200;
+    /** 不是 null 時，假伺服器改回這段內容。 */
+    static volatile String replyOverride;
+    static final HttpServer gemini = fakeGemini();
+
+    @DynamicPropertySource
+    static void ai(DynamicPropertyRegistry registry) {
+        registry.add("koikoi.ai.api-key", () -> "test-key");
+        registry.add("koikoi.ai.base-url", () -> "http://127.0.0.1:" + gemini.getAddress().getPort() + "/v1beta");
+        registry.add("koikoi.ai.images-per-day", () -> 2);
+    }
+
+    @AfterEach
+    void resetReply() {
+        replyStatus = 200;
+        replyOverride = null;
+        requests.clear();
+    }
+
+    @AfterAll
+    static void stopGemini() {
+        gemini.stop(0);
+    }
+
+    @Autowired
+    UnitService units;
+    @Autowired
+    JdbcClient jdbc;
+    @Autowired
+    Clock clock;
+
+    @Test
+    void descriptionKeepsGivenTitleAndSendsTextRequest() throws Exception {
+        Unit club = club("AI 介紹社");
+        Browser organizer = organizer(club, "koikoi.ai1@yuntech.edu.tw");
+
+        organizer.get("/api/manage/ai").andExpect(jsonPath("$.enabled").value(true));
+        organizer.post("/api/manage/ai/description", input(club, "吉他社課", "帶自己的吉他", null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("吉他社課"))
+                .andExpect(jsonPath("$.description").value("介紹".repeat(1000)));
+
+        Request r = requests.poll();
+        assertThat(r.path()).isEqualTo("/v1beta/interactions");
+        assertThat(r.headers().getFirst("x-goog-api-key")).isEqualTo("test-key");
+        assertThat(r.headers().getFirst("Api-Revision")).isEqualTo("2026-05-20");
+        assertThat(JsonPath.<String>read(r.body(), "$.model")).isEqualTo("gemini-3.5-flash-lite");
+        assertThat(JsonPath.<Boolean>read(r.body(), "$.store")).isFalse();
+        assertThat(JsonPath.<Map<String, Object>>read(r.body(), "$.response_format"))
+                .containsEntry("type", "text").containsEntry("mime_type", "application/json");
+        assertThat(JsonPath.<List<String>>read(r.body(), "$.response_format.schema.required"))
+                .containsExactlyInAnyOrder("title", "description");
+        assertThat(JsonPath.<Map<String, Object>>read(r.body(), "$")).doesNotContainKey("temperature");
+        assertThat(JsonPath.<String>read(r.body(), "$.input")).contains("AI 介紹社", "帶自己的吉他", "<notes>");
+
+        organizer.post("/api/manage/ai/description", input(club, " ", "迎新，有點心", null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.title").value("AI 標題"));
+        organizer.post("/api/manage/ai/description", input(club, "", "", null))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail").value("先填活動名稱或幾個重點"));
+    }
+
+    @Test
+    void imageIsStoredServedPubliclyAndUsableByItsCreatorOnly() throws Exception {
+        Unit club = club("AI 圖片社");
+        Browser organizer = organizer(club, "koikoi.ai2@yuntech.edu.tw");
+        Browser other = organizer(club, "koikoi.ai3@yuntech.edu.tw");
+
+        String imageId = json(organizer.post("/api/manage/ai/image", input(club, "吉他社課", "", null))
+                .andExpect(status().isOk()), "$.imageId");
+        Request r = requests.poll();
+        assertThat(JsonPath.<String>read(r.body(), "$.model")).isEqualTo("gemini-3.1-flash-lite-image");
+        assertThat(JsonPath.<Boolean>read(r.body(), "$.store")).isFalse();
+        assertThat(JsonPath.<Map<String, Object>>read(r.body(), "$.response_format")).containsEntry("type", "image")
+                .containsEntry("mime_type", "image/jpeg").containsEntry("aspect_ratio", "1:1")
+                .containsEntry("image_size", "1K");
+
+        mvc.perform(get("/api/images/" + imageId))
+                .andExpect(status().isOk())
+                .andExpect(content().contentType("image/png"))
+                .andExpect(content().bytes(PNG))
+                .andExpect(header().string("Cache-Control", "public, max-age=31536000, immutable"));
+        mvc.perform(get("/api/images/nope")).andExpect(status().isNotFound());
+
+        other.post("/api/manage/events", input(club, "社課", "", imageId))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail").value("圖片已失效，請重新選擇"));
+        String eventId = json(organizer.post("/api/manage/events", input(club, "社課", "", imageId))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.imageId").value(imageId)), "$.id");
+        new Browser().get("/api/events/" + eventId).andExpect(jsonPath("$.imageId").value(imageId));
+        // 同單位的其他主辦者可以保留活動原本的圖片
+        other.perform(put("/api/manage/events/" + eventId).contentType(MediaType.APPLICATION_JSON)
+                .content(input(club, "社課改名", "", imageId))).andExpect(status().isOk());
+
+        // 超過一天的草稿在下次產生圖片時刪掉，活動用到的留著
+        String userId = jdbc.sql("SELECT id FROM users WHERE email = 'koikoi.ai2@yuntech.edu.tw'")
+                .query(String.class).single();
+        jdbc.sql("INSERT INTO images (id, created_by, created_at, content_type, content)"
+                + " VALUES ('stale', ?, now() - interval '2 days', 'image/png', ?)").params(userId, PNG).update();
+        jdbc.sql("UPDATE images SET created_at = now() - interval '2 days' WHERE id = ?").param(imageId).update();
+        organizer.post("/api/manage/ai/image", input(club, "吉他社課", "", null)).andExpect(status().isOk());
+        assertThat(jdbc.sql("SELECT id FROM images WHERE id IN ('stale', ?)").param(imageId)
+                .query(String.class).list()).containsExactly(imageId);
+    }
+
+    @Test
+    void studentsCannotUseAi() throws Exception {
+        Unit club = club("AI 權限社");
+        Browser student = login("z11396001@yuntech.edu.tw", "AI 學生");
+
+        student.post("/api/manage/ai/description", input(club, "社課", "", null)).andExpect(status().isForbidden());
+        student.post("/api/manage/ai/image", input(club, "社課", "", null)).andExpect(status().isForbidden());
+        assertThat(requests).isEmpty();
+    }
+
+    @Test
+    void dailyImageLimit() throws Exception {
+        Unit club = club("AI 上限社");
+        Browser organizer = organizer(club, "koikoi.ai4@yuntech.edu.tw");
+
+        for (int i = 0; i < 2; i++) {
+            organizer.post("/api/manage/ai/image", input(club, "社課", "", null)).andExpect(status().isOk());
+        }
+        organizer.post("/api/manage/ai/image", input(club, "社課", "", null))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail").value("今天新增圖片的次數已達上限，明天再試"));
+    }
+
+    @Test
+    void organizersUploadTheirOwnImagesWithinTheSameDailyLimit() throws Exception {
+        Unit club = club("上傳圖片社");
+        Unit otherClub = club("別的社");
+        Browser organizer = organizer(club, "koikoi.ai6@yuntech.edu.tw");
+        byte[] jpeg = {(byte) 0xFF, (byte) 0xD8, (byte) 0xFF, (byte) 0xE0, 1, 2, 3};
+
+        String imageId = json(upload(organizer, club, MediaType.IMAGE_JPEG, jpeg).andExpect(status().isOk()), "$.imageId");
+        mvc.perform(get("/api/images/" + imageId)).andExpect(content().contentType("image/jpeg")).andExpect(content().bytes(jpeg));
+        organizer.post("/api/manage/events", input(club, "社課", "", imageId)).andExpect(status().isOk());
+
+        upload(organizer, club, MediaType.IMAGE_PNG, "<svg/>".getBytes(StandardCharsets.UTF_8))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail").value("只能上傳 5 MB 以內的 JPEG 或 PNG 圖片"));
+        byte[] huge = new byte[5 * 1024 * 1024 + 1];
+        System.arraycopy(jpeg, 0, huge, 0, jpeg.length);
+        upload(organizer, club, MediaType.IMAGE_JPEG, huge).andExpect(status().is(422));
+        upload(organizer, otherClub, MediaType.IMAGE_JPEG, jpeg).andExpect(status().isForbidden());
+        upload(login("z11396002@yuntech.edu.tw", "上傳學生"), club, MediaType.IMAGE_JPEG, jpeg).andExpect(status().isForbidden());
+
+        // 上傳和 AI 產生共用每天的上限（測試設 2 張）
+        organizer.post("/api/manage/ai/image", input(club, "社課", "", null)).andExpect(status().isOk());
+        upload(organizer, club, MediaType.IMAGE_JPEG, jpeg)
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.detail").value("今天新增圖片的次數已達上限，明天再試"));
+    }
+
+    @Test
+    void geminiFailuresAre503() throws Exception {
+        Unit club = club("AI 故障社");
+        Browser organizer = organizer(club, "koikoi.ai5@yuntech.edu.tw");
+        int stored = jdbc.sql("SELECT count(*) FROM images").query(Integer.class).single();
+
+        replyStatus = 500;
+        replyOverride = "{\"error\":{\"code\":500,\"message\":\"模擬故障\"}}";
+        organizer.post("/api/manage/ai/description", input(club, "社課", "", null))
+                .andExpect(status().is(503))
+                .andExpect(jsonPath("$.detail").value("AI 服務暫時無法使用，請稍後再試"));
+
+        replyStatus = 200;
+        replyOverride = "{\"id\":\"f1\",\"status\":\"failed\",\"errors\":[{\"code\":\"x\",\"message\":\"拒答\"}]}";
+        organizer.post("/api/manage/ai/image", input(club, "社課", "", null))
+                .andExpect(status().is(503))
+                .andExpect(jsonPath("$.detail").value("AI 沒有產生內容，請調整內容後再試"));
+        assertThat(jdbc.sql("SELECT count(*) FROM images").query(Integer.class).single()).isEqualTo(stored);
+    }
+
+    private static ResultActions upload(Browser who, Unit unit, MediaType type,
+            byte[] bytes) throws Exception {
+        return who.perform(post("/api/manage/images").param("unitId", unit.getId()).contentType(type).content(bytes));
+    }
+
+    private Unit club(String name) {
+        return units.create(admin(), name, UnitType.CLUB, "", "#336699");
+    }
+
+    private Browser organizer(Unit unit, String email) throws Exception {
+        units.addMember(admin(), unit.getId(), email);
+        return login(email, "社長");
+    }
+
+    private static Staff admin() {
+        Staff admin = new Staff("ai-admin", "koikoi.aiadmin@yuntech.edu.tw", "管理員", null, null);
+        admin.replaceRoles(List.of(new AdminRole()));
+        return admin;
+    }
+
+    private String input(Unit unit, String title, String description, String imageId) {
+        LocalDateTime start = LocalDateTime.now(clock).plusDays(1).truncatedTo(ChronoUnit.MINUTES);
+        return """
+                {"unitId":"%s","title":"%s","description":"%s","location":"活動中心",
+                 "startTime":"%s","endTime":"%s","capacity":5,"imageId":%s}
+                """.formatted(unit.getId(), title, description, start, start.plusHours(2),
+                imageId == null ? "null" : "\"" + imageId + "\"");
+    }
+
+    private static HttpServer fakeGemini() {
+        try {
+            HttpServer server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
+            server.createContext("/", exchange -> {
+                String body = new String(exchange.getRequestBody().readAllBytes(), StandardCharsets.UTF_8);
+                requests.add(new Request(exchange.getRequestURI().getPath(), exchange.getRequestHeaders(), body));
+                String reply = replyOverride != null ? replyOverride
+                        : "image".equals(JsonPath.read(body, "$.response_format.type")) ? IMAGE_REPLY : TEXT_REPLY;
+                byte[] out = reply.getBytes(StandardCharsets.UTF_8);
+                exchange.getResponseHeaders().set("Content-Type", "application/json");
+                exchange.sendResponseHeaders(replyStatus, out.length);
+                exchange.getResponseBody().write(out);
+                exchange.close();
+            });
+            server.start();
+            return server;
+        } catch (IOException e) {
+            throw new UncheckedIOException(e);
+        }
+    }
+}

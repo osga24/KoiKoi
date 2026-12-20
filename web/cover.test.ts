@@ -1,6 +1,7 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
-import { glyph, renderCover, textOn } from "./cover.ts";
+import { render } from "takumi-js";
+import { cover, glyph, renderCover, textOn } from "./cover.ts";
 import { escape, H, originOf, W, when, withOg } from "./og.ts";
 
 test("字色挑對比高的那個", () => {
@@ -50,4 +51,22 @@ test("畫得出 PNG", async () => {
   assert.equal(png.subarray(1, 4).toString(), "PNG");
   assert.equal(png.readUInt32BE(16), W);
   assert.equal(png.readUInt32BE(20), H);
+});
+
+test("活動圖片畫在右邊方塊，不是正方形就從中間裁", async () => {
+  const ev = {
+    id: "E0001", title: "資安講座", unit: { name: "資訊管理系", color: "#1971c2" },
+    location: "MA101", startTime: "2026-12-21T13:30:00", endTime: "2026-12-21T15:30:00",
+  };
+  // 3:1 的紅綠藍直條，從中間裁成正方形後只剩綠色
+  const stripe = (backgroundColor: string) => ({ type: "container" as const, style: { width: 100, height: 100, backgroundColor }, children: [] });
+  const art = await render({ type: "container", style: { width: 300, height: 100, display: "flex" }, children: ["#ff0000", "#00ff00", "#0000ff"].map(stripe) },
+    { width: 300, height: 100, format: "jpeg" });
+  assert.equal(Buffer.from(art).subarray(0, 3).toString("hex"), "ffd8ff");
+  const rgba = Buffer.from(await render(cover(ev, art, art), { width: W, height: H, format: "raw" }));
+  const at = (x: number, y: number) => [...rgba.subarray((y * W + x) * 4, (y * W + x) * 4 + 3)];
+  for (const x of [W - H + 10, W - 10]) {
+    const [r, g, b] = at(x, H / 2);
+    assert.ok(g > 200 && r < 60 && b < 60, `(${x}) ${[r, g, b]}`);
+  }
 });

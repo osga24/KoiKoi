@@ -87,6 +87,15 @@ class ApiTest extends ApiTestSupport {
     }
 
     @Test
+    void aiIsDisabledWithoutApiKey() throws Exception {
+        Browser b = login("z11398010@yuntech.edu.tw", "林小安");
+        b.get("/api/manage/ai").andExpect(status().isOk()).andExpect(jsonPath("$.enabled").value(false));
+        b.post("/api/manage/ai/description", "{\"unitId\":\"D1\",\"title\":\"社課\"}")
+                .andExpect(status().is(503))
+                .andExpect(jsonPath("$.detail").value("AI 功能尚未啟用"));
+    }
+
+    @Test
     void adminCreatesUnitOrganizerManagesEventStudentRegisters() throws Exception {
         Browser root = login("koikoi.root@yuntech.edu.tw", "管理員");
         String unit = "{\"name\":\"API 測試社\",\"type\":\"CLUB\",\"description\":\"\",\"color\":\"#336699\"}";

@@ -1,4 +1,4 @@
-import type { CSSProperties } from "react";
+import { lazy, Suspense, type CSSProperties } from "react";
 import { Form, Link, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { api, failure, type EventDetail, type EventSummary, type Unit } from "../api";
 import { Alert, Cal, Confirm, Cover, EventList, ShareLink, Icon, Submit, UnitMark, day, hours, time, useMe } from "../ui";
@@ -30,8 +30,14 @@ export function Explore() {
   );
 }
 
-export const eventLoader = ({ params, request }: LoaderFunctionArgs) =>
-  api<EventDetail>(`/api/events/${params.id}`, { signal: request.signal });
+// marked 有 19 KB（gzip），只在活動頁載入；和活動資料同時下載，還沒好時先顯示原文
+const loadMarkdown = () => import("../markdown").then((m) => ({ default: m.Markdown }));
+export const Markdown = lazy(loadMarkdown);
+
+export const eventLoader = ({ params, request }: LoaderFunctionArgs) => {
+  loadMarkdown();
+  return api<EventDetail>(`/api/events/${params.id}`, { signal: request.signal });
+};
 
 export async function eventAction({ params, request }: ActionFunctionArgs) {
   const intent = (await request.formData()).get("intent");
@@ -102,7 +108,9 @@ export function EventPage() {
       {e.description && (
         <section className="about" aria-labelledby="about">
           <h2 id="about">活動說明</h2>
-          <div className="prose">{e.description}</div>
+          <Suspense fallback={<div className="prose">{e.description}</div>}>
+            <Markdown text={e.description} />
+          </Suspense>
         </section>
       )}
     </article>
