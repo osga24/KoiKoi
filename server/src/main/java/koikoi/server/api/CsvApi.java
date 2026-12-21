@@ -19,6 +19,7 @@ import org.springframework.web.multipart.MultipartFile;
 
 import koikoi.core.exception.ValidationException;
 import koikoi.core.service.EventService;
+import koikoi.core.service.SurveyService;
 import koikoi.core.service.UnitService;
 import koikoi.core.user.User;
 
@@ -30,10 +31,12 @@ public class CsvApi {
 
     private final EventService events;
     private final UnitService units;
+    private final SurveyService surveys;
 
-    public CsvApi(EventService events, UnitService units) {
+    public CsvApi(EventService events, UnitService units, SurveyService surveys) {
         this.events = events;
         this.units = units;
+        this.surveys = surveys;
     }
 
     /** 報名名單（EVT-05）。 */
@@ -42,6 +45,14 @@ public class CsvApi {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         events.exportGuests(me, eventId, out);
         return download("報名名單-" + eventId + ".csv", out);
+    }
+
+    /** 回饋問卷的回答，連同報名名單（FBK）。 */
+    @GetMapping("/manage/events/{eventId}/feedback.csv")
+    public ResponseEntity<byte[]> feedback(User me, @PathVariable String eventId) {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        surveys.export(me, eventId, out);
+        return download("回饋問卷-" + eventId + ".csv", out);
     }
 
     /** 我的參與紀錄（PRF-05）。 */

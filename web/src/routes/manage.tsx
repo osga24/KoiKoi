@@ -1,10 +1,10 @@
-import { lazy, Suspense, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type CSSProperties, type MouseEvent, type ReactNode, type RefObject } from "react";
+import { lazy, Suspense, useEffect, useId, useRef, useState, type ChangeEvent, type FormEvent, type CSSProperties, type MouseEvent, type ReactNode } from "react";
 import {
-  Form, Link, NavLink, Outlet, redirect, useActionData, useBeforeUnload, useBlocker, useFetcher, useLoaderData, useRouteLoaderData, useSearchParams,
-  type ActionFunctionArgs, type Blocker, type LoaderFunctionArgs,
+  Form, Link, NavLink, Outlet, redirect, useActionData, useFetcher, useLoaderData, useRouteLoaderData, useSearchParams,
+  type ActionFunctionArgs, type LoaderFunctionArgs,
 } from "react-router";
 import { api, ApiError, failure, load, type Category, type CheckInResult, type CoverLayout, type EventDetail, type EventSummary, type Guest, type Unit, type UnitRef } from "../api";
-import { Alert, Avatar, Confirm, EventList, ShareLink, Submit, UnitMark, time, useMe, when } from "../ui";
+import { Alert, Avatar, Confirm, EventList, Leave, ShareLink, Submit, UnitMark, time, useMe, useUnsaved, when } from "../ui";
 import { Markdown } from "./explore";
 
 type ManagedUnit = { unit: Unit; events: EventSummary[] };
@@ -298,40 +298,6 @@ export function EventForm() {
       )}
       <Leave blocker={blocker} />
     </section>
-  );
-}
-
-const snapshot = (form: HTMLFormElement) => JSON.stringify([...new FormData(form)]);
-
-/** 改了還沒存就要離開時先問；送出表單、存好後的轉頁都不擋。 */
-function useUnsaved(form: RefObject<HTMLFormElement | null>) {
-  const saved = useRef("");
-  useEffect(() => { saved.current = snapshot(form.current!); }, [form]);
-  const dirty = () => !!form.current && snapshot(form.current) !== saved.current;
-  useBeforeUnload((ev) => { if (dirty()) ev.preventDefault(); });
-  return useBlocker(({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname && dirty());
-}
-
-function Leave({ blocker }: { blocker: Blocker }) {
-  const ref = useRef<HTMLDialogElement>(null);
-  const blocked = blocker.state === "blocked";
-  useEffect(() => { if (blocked) ref.current?.showModal(); }, [blocked]);
-  function closed() {
-    const leave = ref.current!.returnValue === "leave";
-    ref.current!.returnValue = "";
-    if (leave) blocker.proceed?.();
-    else blocker.reset?.();
-  }
-  return (
-    <dialog ref={ref} className="confirm" aria-labelledby="leave-title" onClose={closed}>
-      <form method="dialog">
-        <h2 id="leave-title">放棄還沒儲存的變更？</h2>
-        <div className="row">
-          <button className="btn btn--line" value="stay">繼續編輯</button>
-          <button className="btn btn--danger" value="leave">放棄變更</button>
-        </div>
-      </form>
-    </dialog>
   );
 }
 
@@ -643,6 +609,7 @@ export function ManageEvent() {
         <div className="row actions">
           {open && <Link className="btn ticket-cta" to={`/manage/events/${e.id}/scan`}>掃描報到</Link>}
           {editable && <Link className="btn btn--line" to={`/manage/events/${e.id}/edit`}>編輯</Link>}
+          {open && <Link className="btn btn--line" to={`/manage/events/${e.id}/feedback`}>回饋問卷</Link>}
           {open && <ShareLink path={`/events/${e.id}`} title={e.title} />}
           <Link className="btn btn--line" to={`/events/${e.id}`}>活動頁</Link>
         </div>
