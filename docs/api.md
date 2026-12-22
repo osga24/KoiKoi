@@ -118,11 +118,18 @@ type Me = {
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
 | GET | `/api/events` | `?q=&unitId=&category=&from=YYYY-MM-DD&to=YYYY-MM-DD`，都可省略；`category` 為 `EventCategory`，不存在的值 400 | `EventSummary[]`，即將舉行的公開活動，依開始時間 |
+| POST | `/api/events/search` | `{ q }`，一句話，100 字內 | `EventSummary[]`，符合的公開活動，依開始時間；要登入（見下） |
 | GET | `/api/events/{id}` | | `EventDetail`（不需登入；登入時帶 `registration`） |
 | GET | `/api/units` | | `Unit[]`，只有啟用中的單位 |
 | GET | `/api/units/{id}` | | `{ unit: Unit, events: EventSummary[] }`，全部公開活動依開始時間 |
 | GET | `/api/categories` | | `{ id: EventCategory, label: string }[]`，固定順序 |
 | GET | `/api/announcements` | | `Announcement[]`，還在期限內、單位沒停用的公告，新的在前（見「單位公告」） |
+
+`POST /api/events/search`（BRW-09）：前端在 `GET /api/events?q=` 沒有結果時才呼叫。日期（今天、這週末、下週三、下個月、1/8、1月8日…；沒寫年份且今年已過的算明年）與時數由程式判斷；句子還有其他主題時才問 AI。
+
+- 401：未登入
+- 422：超過 100 字；或每人每天的 AI 次數用完：「今天的搜尋次數已達上限，明天再試」。只有日期或時數的句子不算次數
+- 503：同「AI 草稿」；最多等 8 秒
 
 ## 報名（REG）
 
@@ -275,19 +282,19 @@ AI 只回傳草稿，不會存檔；主辦者確認後再用上面的建立/編�
 
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
-| GET | `/api/manage/ai` | | `{ enabled: boolean }`：伺服器有設定 Gemini 金鑰；false 時不顯示 AI 按鈕 |
-| POST | `/api/manage/ai/description` | `EventInput & { unitId }`，`description` 放主辦者的筆記 | `{ title, description, category, location, startTime, endTime, capacity, creditHours }`：從筆記整理出的欄位，筆記沒寫、看不懂或不合規則（時數不是 0.5 的倍數等）的欄位是 null。有填標題時原樣傳回；沒填時由 AI 提出（50 字內）。說明 2000 字內。前端只填空著的欄位 |
+| GET | `/api/manage/ai` | | `{ text: boolean, image: boolean }`：能不能寫文字（有設定 Ollama 或 Gemini）、能不能產生圖片（有設定 Gemini）；false 時不顯示對應的按鈕 |
+| POST | `/api/manage/ai/description` | `EventInput & { unitId }`，`description` 放主辦者的筆記 | `{ title, description, category, location, startTime, endTime, capacity, creditHours }`：從筆記整理出的欄位，筆記沒寫、看不懂或不合規則（時數不是 0.5 的倍數等）的欄位是 null。日期由 AI 照抄筆記原文、程式換算：認不得、不只一天或沒寫開始時刻時，`startTime`、`endTime` 都是 null；筆記沒提到「時數」或「認證」時 `creditHours` 是 null。有填標題時原樣傳回；沒填時由 AI 提出（50 字內）。說明 2000 字內。前端只填空著的欄位 |
 | POST | `/api/manage/ai/image` | `EventInput & { unitId }` | `{ imageId }`：正方形圖片（JPEG 或 PNG），和上傳的圖片共用每天的上限 |
 
 - 422 的情況：
   - 標題和說明都是空白：「先填活動名稱或幾個重點」
   - 圖片每天的上限，同上面的「活動圖片」
 - 503 的情況：
-  - 伺服器沒有設定金鑰：「AI 功能尚未啟用」
-  - Gemini 回應錯誤或逾時：「AI 服務暫時無法使用，請稍後再試」（Gemini 忙碌回 503 時伺服器會先自動重試兩次）
+  - 伺服器沒有設定該功能的 AI：「AI 功能尚未啟用」
+  - AI 回應錯誤或逾時：「AI 服務暫時無法使用，請稍後再試」（Gemini 忙碌回 503 時伺服器會先自動重試兩次）
   - Gemini 額度用完（429）：「AI 使用量已達上限，請稍後再試」
 - 主辦者填的內容放在每次隨機產生的標籤裡，並註明只是資料、不是指令；AI 寫的介紹裡，筆記沒有的網址會被拿掉
-  - Gemini 沒有產生內容（例如被安全機制擋下）：「AI 沒有產生內容，請調整內容後再試」
+  - AI 沒有產生內容（例如被安全機制擋下）：「AI 沒有產生內容，請調整內容後再試」
 
 ## 管理員（ADM）
 

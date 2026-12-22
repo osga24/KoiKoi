@@ -12,6 +12,8 @@ export type EventSummary = {
   imageId: string | null; coverColor: string | null;
 };
 export type Category = { id: string; label: string };
+/** 伺服器有設定哪些 AI 功能。 */
+export type Ai = { text: boolean; image: boolean };
 export type Announcement = { id: string; unit: UnitRef; title: string; body: string; showUntil: string; createdAt: string };
 export type CoverLayout = "SPLIT" | "POSTER" | "CENTER";
 export type EventDetail = EventSummary & {

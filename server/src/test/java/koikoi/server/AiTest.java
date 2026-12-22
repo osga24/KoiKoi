@@ -16,6 +16,7 @@ import java.io.UncheckedIOException;
 import java.net.InetSocketAddress;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
+import java.time.LocalDate;
 import java.time.LocalDateTime;
 import java.time.temporal.ChronoUnit;
 import java.util.Base64;
@@ -99,11 +100,19 @@ class AiTest extends ApiTestSupport {
         Unit club = club("AI 介紹社");
         Browser organizer = organizer(club, "koikoi.ai1@yuntech.edu.tw");
 
-        organizer.get("/api/manage/ai").andExpect(jsonPath("$.enabled").value(true));
+        organizer.get("/api/manage/ai").andExpect(jsonPath("$.text").value(true))
+                .andExpect(jsonPath("$.image").value(true));
         organizer.post("/api/manage/ai/description", input(club, "吉他社課", "帶自己的吉他", null))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("吉他社課"))
                 .andExpect(jsonPath("$.description").value("介紹".repeat(1000)));
+
+        // 先抓時間地點等欄位，再寫介紹：一起問時模型常漏掉
+        String facts = requests.poll().body();
+        assertThat(JsonPath.<Map<String, Object>>read(facts, "$.response_format.schema.properties").keySet())
+                .containsExactly("dayText", "startClock", "endClock", "location", "capacity", "creditHours");
+        // 日期由程式換算，不給今天的日期，免得模型自己算
+        assertThat(JsonPath.<String>read(facts, "$.input")).contains("帶自己的吉他").doesNotContain("現在是臺灣時間");
 
         Request r = requests.poll();
         assertThat(r.path()).isEqualTo("/v1beta/interactions");
@@ -114,11 +123,13 @@ class AiTest extends ApiTestSupport {
         assertThat(JsonPath.<Map<String, Object>>read(r.body(), "$.response_format"))
                 .containsEntry("type", "text").containsEntry("mime_type", "application/json");
         assertThat(JsonPath.<List<String>>read(r.body(), "$.response_format.schema.required"))
-                .containsExactlyInAnyOrder("title", "description", "location", "category", "startTime", "endTime",
-                        "capacity", "creditHours");
+                .containsExactlyInAnyOrder("category", "title", "description");
+        // 模型照這個順序產生：先抓欄位再寫介紹，每次啟動都一樣
+        assertThat(JsonPath.<Map<String, Object>>read(r.body(), "$.response_format.schema.properties").keySet())
+                .containsExactly("category", "title", "description");
         assertThat(JsonPath.<Map<String, Object>>read(r.body(), "$")).doesNotContainKey("temperature");
         assertThat(JsonPath.<String>read(r.body(), "$.input"))
-                .contains("AI 介紹社", "帶自己的吉他", "現在是臺灣時間 ", "SOCIAL（交流聯誼）");
+                .contains("AI 介紹社", "帶自己的吉他", "SOCIAL（交流聯誼）");
 
         organizer.post("/api/manage/ai/description", input(club, " ", "迎新，有點心", null))
                 .andExpect(status().isOk())
@@ -255,24 +266,24 @@ class AiTest extends ApiTestSupport {
     void descriptionFillsFieldsFromNotesAndDropsOnesItCannotUse() throws Exception {
         Unit club = club("AI 補齊社");
         Browser organizer = organizer(club, "koikoi.ai9@yuntech.edu.tw");
-        String notes = "12/25 晚上七點在活中 B1 交換禮物，限 30 人";
+        String notes = "12/25 晚上七點在活中 B1 交換禮物，限 30 人，時數 1.5 小時";
 
         replyOverride = textReply("""
                 {"title":"聖誕交換禮物","description":"介紹","location":"活動中心 B1","category":"SOCIAL",
-                 "startTime":"2026-12-25T19:00","endTime":"","capacity":30,"creditHours":1.5}""");
+                 "dayText":"明天","startClock":"19:00","endClock":"","capacity":30,"creditHours":1.5}""");
         organizer.post("/api/manage/ai/description", input(club, "", notes, null))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.title").value("聖誕交換禮物"))
                 .andExpect(jsonPath("$.location").value("活動中心 B1"))
                 .andExpect(jsonPath("$.category").value("SOCIAL"))
-                .andExpect(jsonPath("$.startTime", startsWith("2026-12-25T19:00")))
+                .andExpect(jsonPath("$.startTime", startsWith(LocalDate.now(clock).plusDays(1) + "T19:00")))
                 .andExpect(jsonPath("$.endTime").value(nullValue()))
                 .andExpect(jsonPath("$.capacity").value(30))
                 .andExpect(jsonPath("$.creditHours").value(1.5));
 
         replyOverride = textReply("""
                 {"title":"","description":"介紹","location":" ","category":"PARTY",
-                 "startTime":"下週五","endTime":"2026-13-01T00:00","capacity":-3,"creditHours":0.3}""");
+                 "dayText":"寒假","startClock":"19:00","endClock":"21:00","capacity":-3,"creditHours":0.3}""");
         organizer.post("/api/manage/ai/description", input(club, "", notes, null))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.location").value(nullValue()))
@@ -284,6 +295,64 @@ class AiTest extends ApiTestSupport {
     }
 
     @Test
+    void draftTimesComeFromCopiedDateText() throws Exception {
+        Unit club = club("AI 日期社");
+        Browser organizer = organizer(club, "koikoi.ai12@yuntech.edu.tw");
+        LocalDate tomorrow = LocalDate.now(clock).plusDays(1);
+        String written = tomorrow.getMonthValue() + " 月 " + tomorrow.getDayOfMonth() + " 日";
+
+        assertDraftTimes(organizer, club, written, "9:00", "12:30", tomorrow + "T09:00", tomorrow + "T12:30");
+        // 不確定的就留空：哪一天不明確、沒寫幾點、結束比開始早
+        assertDraftTimes(organizer, club, "下週末", "09:00", "12:00", null, null);
+        assertDraftTimes(organizer, club, "明天", "", "12:00", null, null);
+        assertDraftTimes(organizer, club, "明天", "25:00", "下午", null, null);
+        assertDraftTimes(organizer, club, "明天", "19:00", "09:00", tomorrow + "T19:00", null);
+        assertDraftTimes(organizer, club, "", "19:00", "21:00", null, null);
+    }
+
+    @Test
+    void creditHoursNeedToBeMentionedInNotes() throws Exception {
+        Unit club = club("AI 時數社");
+        Browser organizer = organizer(club, "koikoi.ai14@yuntech.edu.tw");
+
+        replyOverride = textReply("{\"description\":\"介紹\",\"creditHours\":1}");
+        organizer.post("/api/manage/ai/description", input(club, "正念課", "一小時", null))
+                .andExpect(jsonPath("$.creditHours").value(nullValue()));
+        organizer.post("/api/manage/ai/description", input(club, "正念課", "認證 1 小時", null))
+                .andExpect(jsonPath("$.creditHours").value(1));
+    }
+
+    /** 日期另外顯示；介紹裡的「明天」過一天就不對了，所以寫介紹時不給模型看到。 */
+    @Test
+    void recognizedDateIsHiddenFromTheWriter() throws Exception {
+        Unit club = club("AI 隱藏日期社");
+        Browser organizer = organizer(club, "koikoi.ai13@yuntech.edu.tw");
+
+        replyOverride = textReply("{\"dayText\":\"12 月 30 日\",\"startClock\":\"19:00\",\"description\":\"介紹\"}");
+        organizer.post("/api/manage/ai/description", input(club, "社課", "12月30日晚上 帶吉他", null))
+                .andExpect(status().isOk());
+        assertThat(JsonPath.<String>read(requests.poll().body(), "$.input")).contains("12月30日晚上 帶吉他");
+        assertThat(JsonPath.<String>read(requests.poll().body(), "$.input")).contains("晚上 帶吉他").doesNotContain("12月30日");
+
+        // 認不得的日期留著，讓主辦者看得到
+        replyOverride = textReply("{\"dayText\":\"寒假\",\"description\":\"介紹\"}");
+        organizer.post("/api/manage/ai/description", input(club, "社課", "寒假 帶吉他", null)).andExpect(status().isOk());
+        requests.poll();
+        assertThat(JsonPath.<String>read(requests.poll().body(), "$.input")).contains("寒假 帶吉他");
+    }
+
+    private void assertDraftTimes(Browser organizer, Unit club, String date, String startClock, String endClock,
+            String start, String end) throws Exception {
+        replyOverride = textReply("""
+                {"title":"T","description":"介紹","location":"","category":"OTHER","dayText":"%s","startClock":"%s",
+                 "endClock":"%s","capacity":0,"creditHours":0}""".formatted(date, startClock, endClock));
+        organizer.post("/api/manage/ai/description", input(club, "社課", "筆記", null))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.startTime", start == null ? nullValue() : startsWith(start)))
+                .andExpect(jsonPath("$.endTime", end == null ? nullValue() : startsWith(end)));
+    }
+
+    @Test
     void busyGeminiIsRetriedAndQuotaErrorsSaySo() throws Exception {
         Unit club = club("AI 忙碌社");
         Browser organizer = organizer(club, "koikoi.ai10@yuntech.edu.tw");
@@ -291,7 +360,8 @@ class AiTest extends ApiTestSupport {
         busyReplies = 2;
         organizer.post("/api/manage/ai/description", input(club, "社課", "", null))
                 .andExpect(status().isOk());
-        assertThat(requests).hasSize(3);
+        // 抓欄位重試兩次，加上寫介紹
+        assertThat(requests).hasSize(4);
 
         busyReplies = 3;
         organizer.post("/api/manage/ai/description", input(club, "社課", "", null))
@@ -312,11 +382,15 @@ class AiTest extends ApiTestSupport {
 
         replyOverride = textReply("""
                 {"title":"T","description":"表單 https://forms.example/ok 或 [這裡](https://evil.example/x)",
-                 "location":"","category":"OTHER","startTime":"","endTime":"","capacity":0,"creditHours":0}""");
+                 "location":"","category":"OTHER","dayText":"","startClock":"","endClock":"","capacity":0,"creditHours":0}""");
         organizer.post("/api/manage/ai/description", input(club, "社課", notes, null))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.description").value("表單 https://forms.example/ok 或 [這裡]()"));
 
+        String facts = JsonPath.read(requests.poll().body(), "$.input");
+        String factsTag = facts.replaceAll("(?s).*<(data-[0-9a-f]{8})>.*", "$1");
+        assertThat(facts.substring(facts.indexOf("<" + factsTag + ">\n"), facts.lastIndexOf("</" + factsTag + ">")))
+                .contains("社課", notes);
         String prompt = JsonPath.read(requests.poll().body(), "$.input");
         String tag = prompt.replaceAll("(?s).*<(data-[0-9a-f]{8})>.*", "$1");
         assertThat(tag).startsWith("data-");

@@ -151,7 +151,7 @@
 | EVT-07 | 候補名單與自動遞補 | M2 |
 | EVT-08 | 發訊息給所有報名者 | M2 |
 | EVT-09 | 報名自訂問題（例：葷素）、需核准的活動 | M3 |
-| EVT-10 | AI 依主辦者寫的說明補齊活動欄位（名稱、分類、地點、時間、名額、時數）、改寫介紹並產生圖片：只填空著的欄位，可還原，主辦者確認後才存檔；圖片每人每天有上限 | M1 |
+| EVT-10 | AI 依主辦者寫的說明補齊活動欄位（名稱、分類、地點、時間、名額、時數）、改寫介紹並產生圖片：日期由程式換算，不確定的欄位留空；只填空著的欄位，可還原，主辦者確認後才存檔；圖片每人每天有上限 | M1 |
 | EVT-11 | 主辦者上傳圖片：橫幅（1200×630，取代自動封面）與圖示（正方形，放在自動封面與列表縮圖），上傳前可拖曳縮放裁切、之後可重新調整；和 AI 圖片共用每天的上限 | M1 |
 | EVT-12 | 私人活動：主辦者設定邀請碼，活動不出現在首頁、搜尋與單位頁，只能從連結進入；報名要輸入邀請碼（不分大小寫），每人每場猜錯 10 次就不能再試，邀請碼只有主辦者看得到 | M1 |
 | EVT-13 | 活動分類：建立、編輯時選一個分類（講座、工作坊、說明會、競賽、志工服務、運動、藝文、交流聯誼、其他），沒選為「其他」 | M1 |
@@ -169,6 +169,7 @@
 | BRW-06 | 分享活動：活動頁與主辦者的管理頁有「分享」，手機叫出系統分享選單、其他瀏覽器複製連結；連結貼到 LINE 等 App 會顯示封面、標題、時間與地點 | M1 |
 | BRW-07 | 依活動分類篩選，可以和關鍵字一起用 | M1 |
 | BRW-08 | 首頁顯示還在期限內的單位公告，新的在前 | M1 |
+| BRW-09 | 用一句話找活動（例：「這週末可以拿時數的活動」「想學樂器」）：關鍵字找不到且已登入時才使用；日期與時數由程式判斷，主題由 AI 從公開活動挑選，只送活動資料、不送使用者資料；每人每天有上限，AI 無法使用時當成找不到 | M1 |
 
 ### 4.5 報名（REG）
 
@@ -392,6 +393,7 @@ koikoi/
 │   ├── event/         Event、Registration、Registerable、EventStatus
 │   ├── checkin/       Ticket、RollingCode、CheckInMethod、RollingQrCheckIn、ManualCheckIn
 │   ├── profile/       Semester、ParticipationSummary
+│   ├── search/        EventQuery、EventMatcher
 │   ├── auth/          OtpStore、IdentityResolver、MailSender
 │   ├── notify/        Notification、NotificationChannel
 │   ├── audit/         AuditLog
@@ -400,7 +402,8 @@ koikoi/
 │   ├── service/
 │   └── exception/
 ├── server/src/main/java/koikoi/server/
-│   ├── api/  security/  mail/  config/
+│   ├── api/  security/  mail/  config/  push/
+│   ├── ai/            TextModel、Ollama、Gemini、AiEventMatcher
 │   ├── persistence/   JdbcRepository 與各實作、SpringTransactionRunner
 │   └── resources/
 │       ├── db/migration/   Flyway 資料庫結構
@@ -428,7 +431,8 @@ koikoi/
 | 寄信 | Spring Boot Mail；M2 改用交易型寄信服務（設定 SPF / DKIM） | 個人 Gmail 每日寄送量有限，且容易被當成垃圾信 |
 | 推播 | `com.interaso:webpush`（VAPID、aes128gcm），只依賴 kotlin-stdlib，加密用 JDK 內建 | `nl.martijndwars:web-push` 還綁著 2021 年的 BouncyCastle 1.70 |
 | QR code | 現成的 JavaScript 產生與解碼函式庫 | Safari 沒有 `BarcodeDetector` |
-| AI 草稿 | Gemini Interactions API，以 JDK `HttpClient` 呼叫（store: false） | 只有兩個請求，不值得多一個 SDK 依賴 |
+| AI 文字 | 自架 Ollama（`qwen3.5:9b`）或 Gemini Interactions API（store: false），由設定決定；以 JDK `HttpClient` 呼叫 | 請求很少，不值得多一個 SDK 依賴；自架時資料不離開自己的主機 |
+| AI 圖片 | Gemini Interactions API | Ollama 上的模型不能產生圖片 |
 | 測試 | JUnit；`core` 時間相關邏輯注入 `java.time.Clock`；資料庫測試用 Testcontainers | |
 
 ---
@@ -699,6 +703,30 @@ classDiagram
     }
     NotificationChannel <|.. WebPushChannel
     NotificationChannel <|.. EmailChannel
+
+    class EventFinder {
+        +find(User user, String text) List~Event~
+    }
+    class EventQuery {
+        +parse(String text, LocalDate today)$ EventQuery
+        +matches(Event e) boolean
+    }
+    class EventMatcher {
+        <<interface>>
+        +available() boolean
+        +match(String topic, List~Event~ candidates) List~String~
+    }
+    class TextModel {
+        <<interface>>
+        +enabled() boolean
+        +json(String prompt, Map schema, Duration timeout) JsonNode
+    }
+    EventFinder ..> EventQuery
+    EventFinder --> EventMatcher
+    EventMatcher <|.. AiEventMatcher
+    AiEventMatcher --> TextModel
+    TextModel <|.. Ollama
+    TextModel <|.. Gemini
 ```
 
 - `Repository`、`TransactionRunner`、`CsvImporter`、`CsvExporter` 在 `core`；`JdbcRepository` 系列與 `SpringTransactionRunner` 在 `server`
@@ -713,6 +741,7 @@ classDiagram
 | `getMenu()` 多型 | 選單由身分加上角色組成：學生有「探索、我的活動、個人檔案」；有主辦者或管理員角色再加「管理」；管理員的後台入口放在個人檔案頁。頁面只負責畫出來，對應題目的 `displayMenu()` |
 | `Registerable` | `Event` 實作報名、取消與額滿檢查 |
 | `CheckInMethod` | 報到方式的策略介面：`RollingQrCheckIn` 透過 `RollingCode` 驗證動態碼（M2 換成公鑰驗章，介面不變），`ManualCheckIn` 以學號查詢。之後要加刷學生證，只需新增一個實作 |
+| `EventMatcher` 與 `TextModel` | 兩層介面分開「找活動需要什麼」和「用哪一家 AI」：`core` 的 `EventFinder` 只認得 `EventMatcher`；`server` 的 `AiEventMatcher` 再透過 `TextModel` 使用 `Ollama` 或 `Gemini`，換模型不用改業務規則 |
 | Template Method | `CsvImporter` / `CsvExporter` 固定編碼判斷、逐列驗證、跳脫與寫檔流程，子類別只定義欄位；`JdbcRepository` 同理 |
 | Repository | `core` 只依賴 `Repository` 與 `TransactionRunner` 介面，不認得資料庫；單元測試可以用記憶體版實作 |
 

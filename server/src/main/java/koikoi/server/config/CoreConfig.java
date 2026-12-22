@@ -27,9 +27,11 @@ import koikoi.core.repository.TicketRepository;
 import koikoi.core.repository.TransactionRunner;
 import koikoi.core.repository.UnitRepository;
 import koikoi.core.repository.UserRepository;
+import koikoi.core.search.EventMatcher;
 import koikoi.core.service.AnnouncementService;
 import koikoi.core.service.AuthService;
 import koikoi.core.service.CheckInService;
+import koikoi.core.service.EventFinder;
 import koikoi.core.service.EventService;
 import koikoi.core.service.UnitService;
 import koikoi.server.mail.SmtpMailSender;
@@ -101,6 +103,11 @@ public class CoreConfig {
     EventService eventService(EventRepository events, UnitRepository units, RegistrationRepository registrations,
             TransactionRunner tx, AuditLog audit, NotificationChannel notifications, Clock clock) {
         return new EventService(events, units, registrations, tx, audit, notifications, clock);
+    }
+
+    @Bean
+    EventFinder eventFinder(EventService events, EventMatcher matcher, Clock clock, KoikoiProperties properties) {
+        return new EventFinder(events, matcher, clock, properties.ai().searchesPerDay());
     }
 
     @Bean

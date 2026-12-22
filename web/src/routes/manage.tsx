@@ -3,7 +3,7 @@ import {
   Form, Link, NavLink, Outlet, redirect, useActionData, useBeforeUnload, useBlocker, useFetcher, useLoaderData, useRouteLoaderData, useSearchParams,
   type ActionFunctionArgs, type Blocker, type LoaderFunctionArgs,
 } from "react-router";
-import { api, ApiError, failure, load, type Category, type CheckInResult, type CoverLayout, type EventDetail, type EventSummary, type Guest, type Unit, type UnitRef } from "../api";
+import { api, ApiError, failure, load, type Ai, type Category, type CheckInResult, type CoverLayout, type EventDetail, type EventSummary, type Guest, type Unit, type UnitRef } from "../api";
 import { Alert, Avatar, Confirm, EventList, ShareLink, Submit, UnitMark, time, useMe, when } from "../ui";
 import { Markdown } from "./explore";
 
@@ -140,9 +140,9 @@ export function CheckIn() {
   );
 }
 
-// 伺服器沒設定 Gemini 金鑰時不顯示 AI 按鈕
+// 伺服器沒設定的 AI 功能不顯示按鈕；文字和圖片可能只有一種
 const aiEnabled = (request: Request) =>
-  api<{ enabled: boolean }>("/api/manage/ai", { signal: request.signal }).then((r) => r.enabled, () => false);
+  api<Ai>("/api/manage/ai", { signal: request.signal }).catch(() => ({ text: false, image: false }));
 
 const categoriesOf = (request: Request) => api<Category[]>("/api/categories", { signal: request.signal });
 
@@ -284,7 +284,7 @@ export function EventForm() {
               </div>
             )}
           </div>
-          <Assist unit={unit} e={e} enabled={ai} />
+          <Assist unit={unit} e={e} ai={ai} />
           <div className="row">
             <Submit name="intent" value="save">{e ? "儲存" : "建立活動"}</Submit>
             <Link className="btn btn--quiet" to={e ? `/manage/events/${e.id}` : "/manage/events"}>返回</Link>
@@ -477,7 +477,7 @@ function Picture({ name, unitId, id, setId, say, children }: {
 }
 
 /** 活動圖片可以自己上傳或請 AI 產生；AI 只把草稿填進表單，用過就要勾選確認，主辦者看過才送得出去。 */
-function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; enabled: boolean }) {
+function Assist({ unit, e, ai }: { unit: UnitRef; e: EventDetail | null; ai: Ai }) {
   const unitId = unit.id;
   const [imageId, setImageId] = useState(e?.imageId ?? null);
   const [bannerId, setBannerId] = useState(e?.bannerId ?? null);
@@ -515,7 +515,7 @@ function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; en
       setBefore(old);
       setUsed(true);
       say("已填入 AI 整理的內容");
-      if (!imageId) drawImage(form);
+      if (!imageId && ai.image) drawImage(form);
     });
   }
 
@@ -535,7 +535,7 @@ function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; en
 
   return (
     <>
-      {enabled && (
+      {ai.text && (
         <div className="row">
           <button type="button" className="btn btn--line" onClick={fill} disabled={write.busy} aria-busy={write.busy}>
             {write.busy ? "整理中…" : "AI 依說明補齊"}
@@ -547,7 +547,7 @@ function Assist({ unit, e, enabled }: { unit: UnitRef; e: EventDetail | null; en
       <Picture name="bannerId" unitId={unitId} id={bannerId} setId={setBannerId} say={say} />
       <CoverStyle unit={unit} e={e} imageId={imageId} hidden={!!bannerId} />
       <Picture name="imageId" unitId={unitId} id={imageId} setId={setImageId} say={say}>
-        {enabled && (
+        {ai.image && (
           <button type="button" className="btn btn--line" onClick={(ev) => drawImage(ev.currentTarget.form!)} disabled={draw.busy} aria-busy={draw.busy}>
             {draw.busy ? "產生中…" : imageId ? "重新產生" : "AI 產生"}
           </button>

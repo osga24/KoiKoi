@@ -10,6 +10,8 @@ import java.util.List;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
+import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -22,22 +24,25 @@ import koikoi.core.event.EventCategory;
 import koikoi.core.event.EventStatus;
 import koikoi.core.event.EventView;
 import koikoi.core.event.Registration;
+import koikoi.core.service.EventFinder;
 import koikoi.core.service.EventService;
 import koikoi.core.service.UnitService;
 import koikoi.core.unit.Unit;
 import koikoi.core.unit.UnitType;
 import koikoi.core.user.User;
 
-/** 瀏覽活動與單位（BRW），不需登入。這裡的回應型別也給其他 API 共用。 */
+/** 瀏覽活動與單位（BRW），除了用一句話找活動都不需登入。這裡的回應型別也給其他 API 共用。 */
 @RestController
 @RequestMapping("/api")
 public class BrowseApi {
     private final EventService events;
+    private final EventFinder finder;
     private final UnitService units;
     private final Clock clock;
 
-    public BrowseApi(EventService events, UnitService units, Clock clock) {
+    public BrowseApi(EventService events, EventFinder finder, UnitService units, Clock clock) {
         this.events = events;
+        this.finder = finder;
         this.units = units;
         this.clock = clock;
     }
@@ -50,6 +55,13 @@ public class BrowseApi {
             @RequestParam(required = false) @DateTimeFormat(iso = DateTimeFormat.ISO.DATE) LocalDate to) {
         LocalDateTime now = LocalDateTime.now(clock);
         return events.search(q, unitId, category, from, to).stream().map(e -> EventSummary.of(e, now)).toList();
+    }
+
+    /** 用 POST：會消耗每日次數，要有 CSRF 保護。 */
+    @PostMapping("/events/search")
+    public List<EventSummary> search(User me, @RequestBody SearchInput input) {
+        LocalDateTime now = LocalDateTime.now(clock);
+        return finder.find(me, input.q()).stream().map(e -> EventSummary.of(e, now)).toList();
     }
 
     @GetMapping("/categories")
@@ -71,6 +83,9 @@ public class BrowseApi {
     public UnitEvents unit(@PathVariable String unitId) {
         Unit unit = units.find(unitId);
         return UnitEvents.of(unit, events.publicEventsOf(unit), LocalDateTime.now(clock));
+    }
+
+    public record SearchInput(String q) {
     }
 
     public record UnitRef(String id, String name, String color) {

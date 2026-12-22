@@ -1,4 +1,4 @@
-import { lazy, Suspense, type CSSProperties } from "react";
+import { lazy, Suspense, use, useState, type CSSProperties, type ReactNode } from "react";
 import { Form, Link, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { api, failure, type Announcement, type Category, type EventDetail, type EventSummary, type Unit } from "../api";
 import { Alert, Confirm, Cover, EventList, ShareLink, Icon, Status, Submit, Thumb, UnitMark, day, dayLabel, hours, time, useMe } from "../ui";
@@ -22,6 +22,7 @@ const SOON = 7 * 24 * 3600e3;
 
 export function Explore() {
   const { q, category, events, categories, news } = useLoaderData<typeof exploreLoader>();
+  const me = useMe();
   const filtering = !!(q || category);
   const shown = category ? events.filter((e) => e.category === category) : events;
   // 列表依開始時間排序，七天內的剛好是開頭一段，其餘留給時間軸
@@ -83,14 +84,52 @@ export function Explore() {
           {filtering
             ? <h2 id="all" className="visually-hidden">搜尋結果</h2>
             : <h2 id="all">{soon.length ? "更多活動" : "近期活動"}</h2>}
-          <EventList
-            events={rest}
-            empty={q ? <p>找不到「{q}」</p> : label ? <p>目前沒有{label}活動</p> : <p>目前沒有即將舉行的活動</p>}
-          />
+          {q && me && events.length === 0
+            ? <Ask key={q} q={q} category={category} empty={<p>找不到「{q}」</p>} />
+            : (
+              <EventList
+                events={rest}
+                empty={q ? <p>找不到「{q}」</p> : label ? <p>目前沒有{label}活動</p> : <p>目前沒有即將舉行的活動</p>}
+              />
+            )}
         </section>
       )}
     </>
   );
+}
+
+// 記住剛問過的句子：看完活動按返回不用再等，也不會重複扣每日次數
+const asked = new Map<string, Promise<EventSummary[]>>();
+const REMEMBER = 5 * 60e3;
+
+/** 請伺服器理解整句話來找活動；失敗或達到每日上限都當成沒找到。 */
+function ask(q: string) {
+  let found = asked.get(q);
+  if (!found) {
+    found = api<EventSummary[]>("/api/events/search", { method: "POST", body: { q } }).catch(() => {
+      asked.delete(q);
+      return [];
+    });
+    asked.set(q, found);
+    setTimeout(() => asked.delete(q), REMEMBER);
+  }
+  return found;
+}
+
+/** 關鍵字找不到時改用整句話找。 */
+function Ask({ q, category, empty }: { q: string; category: string; empty: ReactNode }) {
+  // 放在 Suspense 外面，等待中重新渲染才會是同一個 promise
+  const [found] = useState(() => ask(q));
+  return (
+    <Suspense fallback={<div className="empty" role="status"><p>尋找中</p></div>}>
+      <Found found={found} category={category} empty={empty} />
+    </Suspense>
+  );
+}
+
+function Found({ found, category, empty }: { found: Promise<EventSummary[]>; category: string; empty: ReactNode }) {
+  const events = use(found);
+  return <EventList events={category ? events.filter((e) => e.category === category) : events} empty={empty} />;
 }
 
 /** 公告：有內容才能展開。 */

@@ -70,7 +70,7 @@ make dev
 | `/covers/`、`/events/<活動編號>`、`/users/<ID>` | 封面服務 `node web/cover.ts`（:8081） |
 | 其他 | `web/dist` 靜態檔，找不到時回 `index.html` |
 
-必須使用 HTTPS（相機與推播都需要）。資料庫、SMTP、推播金鑰與對外網址等設定見 [`.env.example`](.env.example)；設定 `KOIKOI_GEMINI_API_KEY` 後才會啟用 AI 草稿。
+必須使用 HTTPS（相機與推播都需要）。資料庫、SMTP、推播金鑰與對外網址等設定見 [`.env.example`](.env.example)；設定 `KOIKOI_OLLAMA_URL`（自架）或 `KOIKOI_GEMINI_API_KEY` 後才會啟用 AI 找活動與活動草稿，產生圖片只支援 Gemini。
 
 ## 文件
 
