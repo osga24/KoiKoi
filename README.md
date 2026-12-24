@@ -62,15 +62,28 @@ make dev
 
 ## 部署
 
-建置後端 `./gradlew :server:bootJar` 與前端 `cd web && pnpm build`，由反向代理分流：
+用 Docker Compose 一次啟動資料庫、後端、封面服務與 Caddy（自動申請 HTTPS 憑證，相機與推播都需要 HTTPS）。主機只需要 Docker；網域的 DNS 先指到主機，並開放 80、443 埠。
+
+```sh
+git clone https://github.com/osga24/KoiKoi.git && cd KoiKoi/deploy
+cp .env.example .env
+docker run --rm node:26-slim npx -y web-push generate-vapid-keys   # 推播金鑰，填進 .env
+# 編輯 .env：網域、資料庫密碼、初始管理員信箱、推播金鑰
+docker compose up -d --build
+```
+
+- 更新：`git pull && docker compose up -d --build`（資料庫結構由 Flyway 自動升級）
+- 備份：`docker compose exec postgres pg_dump -U koikoi koikoi > koikoi-$(date +%F).sql`
+- 沒設定 SMTP 時，驗證碼印在後端 log：`docker compose logs -f server`
+- 設定 `KOIKOI_OLLAMA_URL`（自架）或 `KOIKOI_GEMINI_API_KEY` 後才會啟用 AI 找活動與活動草稿，產生圖片只支援 Gemini
+
+Caddy 依路徑分流（[`deploy/Caddyfile`](deploy/Caddyfile)）：
 
 | 路徑 | 服務 |
 |---|---|
 | `/api/` | Spring Boot（:8080） |
 | `/covers/`、`/events/<活動編號>`、`/users/<ID>` | 封面服務 `node web/cover.ts`（:8081） |
 | 其他 | `web/dist` 靜態檔，找不到時回 `index.html` |
-
-必須使用 HTTPS（相機與推播都需要）。資料庫、SMTP、推播金鑰與對外網址等設定見 [`.env.example`](.env.example)；設定 `KOIKOI_OLLAMA_URL`（自架）或 `KOIKOI_GEMINI_API_KEY` 後才會啟用 AI 找活動與活動草稿，產生圖片只支援 Gemini。
 
 ## 文件
 

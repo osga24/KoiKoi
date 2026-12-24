@@ -1,0 +1,24 @@
+# 對外入口：自動申請 HTTPS 憑證，依路徑分給後端、封面服務與靜態檔
+{$KOIKOI_DOMAIN} {
+	encode zstd gzip
+
+	handle /api/* {
+		reverse_proxy server:8080
+	}
+
+	# 分享預覽：封面圖，以及活動頁、個人頁加上 og 標籤的 HTML（規則同 web/og.ts）
+	@cover path_regexp ^/(covers/|events/[A-Za-z0-9]{1,32}/?$|users/[A-Za-z0-9_]{1,32}/?$)
+	handle @cover {
+		reverse_proxy cover:8081
+	}
+
+	handle {
+		root * /srv
+		# 建置出來的檔名帶雜湊，可以快取很久；其他檔案（index.html、sw.js）每次都要確認
+		@assets path /assets/*
+		header @assets Cache-Control "public, max-age=31536000, immutable"
+		header ?Cache-Control "no-cache"
+		try_files {path} /index.html
+		file_server
+	}
+}

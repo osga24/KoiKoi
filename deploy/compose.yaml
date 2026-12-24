@@ -1,0 +1,68 @@
+# 正式環境：在 deploy 目錄執行 docker compose up -d --build；設定寫在 deploy/.env（範例見 .env.example）
+name: koikoi-prod
+
+services:
+  postgres:
+    image: postgres:19-alpine
+    restart: unless-stopped
+    environment:
+      POSTGRES_DB: koikoi
+      POSTGRES_USER: koikoi
+      POSTGRES_PASSWORD: ${POSTGRES_PASSWORD:?請在 .env 設定 POSTGRES_PASSWORD}
+    volumes:
+      - postgres:/var/lib/postgresql
+    healthcheck:
+      test: ["CMD", "pg_isready", "-U", "koikoi", "-d", "koikoi"]
+      interval: 5s
+      timeout: 3s
+      retries: 20
+
+  server:
+    build:
+      context: ..
+      dockerfile: deploy/server.Dockerfile
+    restart: unless-stopped
+    env_file: .env
+    environment:
+      KOIKOI_ADMIN_EMAILS: ${KOIKOI_ADMIN_EMAILS:?請在 .env 設定 KOIKOI_ADMIN_EMAILS}
+      SPRING_DATASOURCE_URL: jdbc:postgresql://postgres:5432/koikoi
+      SPRING_DATASOURCE_USERNAME: koikoi
+      SPRING_DATASOURCE_PASSWORD: ${POSTGRES_PASSWORD}
+    depends_on:
+      postgres:
+        condition: service_healthy
+
+  cover:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      target: cover
+    restart: unless-stopped
+    environment:
+      KOIKOI_API: http://server:8080
+      KOIKOI_PUBLIC_URL: https://${KOIKOI_DOMAIN}
+
+  caddy:
+    build:
+      context: ..
+      dockerfile: deploy/web.Dockerfile
+      target: caddy
+    restart: unless-stopped
+    ports:
+      - "80:80"
+      - "443:443"
+      - "443:443/udp"
+    environment:
+      KOIKOI_DOMAIN: ${KOIKOI_DOMAIN:?請在 .env 設定 KOIKOI_DOMAIN}
+    volumes:
+      - ./Caddyfile:/etc/caddy/Caddyfile:ro
+      - caddy_data:/data
+      - caddy_config:/config
+    depends_on:
+      - server
+      - cover
+
+volumes:
+  postgres:
+  caddy_data:
+  caddy_config:

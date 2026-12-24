@@ -5,6 +5,7 @@ import java.time.ZoneId;
 
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.mail.javamail.JavaMailSender;
@@ -66,10 +67,14 @@ public class CoreConfig {
         return RollingCode.withRandomKey();
     }
 
-    /** 有設定 SMTP（spring.mail.host）就寄信，否則驗證碼印在 log（AUTH-05）。 */
+    /**
+     * 有設定 SMTP（spring.mail.host）就寄信，否則驗證碼印在 log（AUTH-05）。
+     * .env 裡留空的 SPRING_MAIL_HOST 也會讓 Spring 建出 JavaMailSender，所以另外看主機名稱有沒有值。
+     */
     @Bean
-    MailSender koikoiMailSender(ObjectProvider<JavaMailSender> smtp, KoikoiProperties properties) {
-        JavaMailSender sender = smtp.getIfAvailable();
+    MailSender koikoiMailSender(ObjectProvider<JavaMailSender> smtp, KoikoiProperties properties,
+            @Value("${spring.mail.host:}") String host) {
+        JavaMailSender sender = host.isBlank() ? null : smtp.getIfAvailable();
         return sender == null ? new LogMailSender() : new SmtpMailSender(sender, properties.mailFrom());
     }
 
