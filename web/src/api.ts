@@ -19,6 +19,7 @@ export type CoverLayout = "SPLIT" | "POSTER" | "CENTER";
 export type EventDetail = EventSummary & {
   description: string; bannerId: string | null; coverLayout: CoverLayout; inviteCode: string | null; canManage: boolean; canRegister: boolean; canCancel: boolean;
   registration: { active: boolean; registeredAt: string; checkedInAt: string | null } | null;
+  feedback: FeedbackState | null;
 };
 export type MenuItem = { key: "EXPLORE" | "MY_EVENTS" | "MANAGE" | "PROFILE"; label: string; path: string };
 export type Me = {
@@ -37,6 +38,16 @@ export type CheckInResult = { name: string; studentId: string; avatarId: string 
 export type Guest = {
   userId: string; studentId: string; name: string; avatarId: string | null; email: string; registeredAt: string;
   checkedInAt: string | null; checkInType: "QR" | "MANUAL" | null; checkInLabel: string | null;
+};
+export type QuestionType = "TEXT" | "SINGLE" | "MULTI" | "RATING";
+export type Question = { type: QuestionType; title: string; required: boolean; options: string[] };
+export type FeedbackState = "NOT_YET" | "OPEN" | "ANSWERED" | "CLOSED" | "NOT_ELIGIBLE";
+export type FeedbackForm = { event: EventSummary; questions: Question[]; state: FeedbackState; stateLabel: string };
+export type QuestionResult = { answered: number; counts: number[]; average: number | null; texts: string[] };
+export type FeedbackReport = {
+  event: EventDetail;
+  survey: { questions: Question[]; locked: boolean; openedAt: string | null; closedAt: string | null } | null;
+  responses: number; eligible: number; results: QuestionResult[];
 };
 export type Problem = { status: number; detail: string; code?: string; errors?: string[]; result?: CheckInResult };
 

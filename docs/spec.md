@@ -221,6 +221,16 @@
 | APP-02 | 加入主畫面教學（見 7.2） | M1 |
 | APP-03 | Service Worker：離線殼層、報到碼離線可用 | M2 |
 
+### 4.10 回饋問卷（FBK）
+
+| 編號 | 需求 | 里程碑 |
+|---|---|:-:|
+| FBK-01 | 主辦者可替活動加一份回饋問卷（選用），題型有文字、單選、多選、1 到 5 分，可設必填 | M1 |
+| FBK-02 | 主辦者可事先建好問卷，活動開始後自行開放、停止填寫；開放時推播通知報到過、還沒填的參加者 | M1 |
+| FBK-03 | 開放期間報到過的參加者填寫一次；活動頁與「我的活動」列出待填問卷 | M1 |
+| FBK-04 | 統計報表：填寫率、每題的分布與平均、文字回答 | M1 |
+| FBK-05 | 匯出 CSV：報名名單加上每個人的回答 | M1 |
+
 ---
 
 ## 5. 報到設計
@@ -453,6 +463,8 @@ koikoi/
 | `announcements` | id、unit_id、title、body、show_until（date）、created_by、created_at | 單位公告；刪除時直接刪掉，紀錄在 `audit_log` |
 | `images` | id、created_by、created_at、content_type、content（bytea） | 活動圖片（主辦者上傳或 AI 產生）；沒有活動用到的草稿超過一天刪除 |
 | `registrations` | event_id、user_id、status（`REGISTERED` / `CANCELLED`）、registered_at、cancelled_at、checked_in_at、check_in_type（`QR` / `MANUAL`）、checked_in_by | (event_id, user_id) 唯一 |
+| `surveys` | event_id、questions（JSON 文字）、opened_at、closed_at、updated_by、updated_at | 每場活動最多一份；有人填寫後不能改題目；opened_at 為 null 表示還沒開放 |
+| `survey_responses` | event_id、user_id、answers（JSON 文字，依題目順序）、submitted_at | (event_id, user_id) 唯一；刪除問卷時一併刪除 |
 | `tickets` | ticket_id、user_id、last_used_step；M2 加上 public_key、bound_at、revoked_at | 每人最多一張有效票 |
 | `audit_log` | time、actor、action、target、detail | 應用程式只新增，不提供修改與刪除 |
 
@@ -468,6 +480,7 @@ koikoi/
 | 單位與主辦者 | 匯入 | 管理員 | 單位名稱、單位類型、主辦者信箱 | M1 |
 | 報名名單 | 匯出 | 主辦者 | 學號、姓名、Email、報名時間、報到時間、報到方式 | M1 |
 | 我的參與紀錄 | 匯出 | 學生 | 學期、活動、單位、日期、認證時數 | M1 |
+| 回饋問卷 | 匯出 | 主辦者 | 報名名單的欄位、填答時間、每題一欄（題目前加題號） | M1 |
 | 活動與出席統計 | 匯出 | 管理員 | 單位、活動、日期、名額、報名數、報到數 | M2 |
 
 **匯入**
@@ -484,7 +497,7 @@ koikoi/
 - 檔案開頭加 UTF-8 BOM，Excel 開啟中文不會亂碼
 - 以 `=`、`+`、`-`、`@` 開頭的欄位前加 `'`，防止試算表公式注入
 - 寫完檢查 `PrintWriter.checkError()`，失敗時回報錯誤，不回傳不完整的檔案
-- 匯出報名名單與出席統計時寫入稽核紀錄
+- 匯出報名名單、回饋問卷與出席統計時寫入稽核紀錄
 
 ---
 

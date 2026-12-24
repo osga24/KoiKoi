@@ -13,6 +13,7 @@ import * as install from "./routes/install";
 
 const manage = () => import("./routes/manage");
 const admin = () => import("./routes/admin");
+const feedback = () => import("./routes/feedback");
 
 const GUEST_MENU = [{ key: "EXPLORE", label: "探索", path: "/" }, { key: "LOGIN", label: "登入", path: "/login" }] as const;
 const TAB_ICONS = { EXPLORE: "explore", MY_EVENTS: "ticket", MANAGE: "manage", PROFILE: "profile", LOGIN: "profile" } as const;
@@ -106,6 +107,7 @@ const router = createBrowserRouter([
                   { path: "me/events", loader: me.myEventsLoader, element: <me.MyEvents /> },
                   { path: "me/profile", loader: me.profileLoader, action: me.logoutAction, element: <me.ProfilePage /> },
                   { path: "me/profile/edit", action: me.profileEditAction, element: <me.ProfileEdit /> },
+                  { path: "events/:id/feedback", lazy: () => feedback().then((m) => ({ loader: m.formLoader, action: m.formAction, Component: m.Fill })) },
                   {
                     // 管理主控台：模組欄常駐，各模組的程式用到才下載
                     id: "manage",
@@ -120,6 +122,8 @@ const router = createBrowserRouter([
                           { path: "events/new", lazy: () => manage().then((m) => ({ loader: m.newEventLoader, action: m.eventFormAction, Component: m.EventForm })) },
                           { path: "events/:id", lazy: () => manage().then((m) => ({ loader: m.guestsLoader, action: m.guestsAction, Component: m.ManageEvent })) },
                           { path: "events/:id/edit", lazy: () => manage().then((m) => ({ loader: m.editEventLoader, action: m.eventFormAction, Component: m.EventForm })) },
+                          { path: "events/:id/feedback", lazy: () => feedback().then((m) => ({ loader: m.reportLoader, action: m.reportAction, Component: m.Report })) },
+                          { path: "events/:id/feedback/edit", lazy: () => feedback().then((m) => ({ loader: m.editLoader, action: m.editAction, Component: m.Edit })) },
                           { path: "check-in", lazy: () => manage().then((m) => ({ Component: m.CheckIn })) },
                           { path: "announcements", lazy: () => import("./routes/announce") },
                           { path: "units", lazy: () => admin().then((m) => ({ loader: m.unitsLoader, action: m.unitsAction, Component: m.Units })) },

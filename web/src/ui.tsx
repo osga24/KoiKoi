@@ -1,5 +1,5 @@
-import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode } from "react";
-import { Form, Link, useActionData, useNavigation, useRouteLoaderData } from "react-router";
+import { useEffect, useId, useRef, useState, type CSSProperties, type ReactNode, type RefObject } from "react";
+import { Form, Link, useActionData, useBeforeUnload, useBlocker, useNavigation, useRouteLoaderData, type Blocker } from "react-router";
 import type { EventSummary, Failure, Me, UnitRef } from "./api";
 
 export const useMe = () => (useRouteLoaderData("root") as { user: Me | null }).user;
@@ -234,6 +234,40 @@ export function Sheet({ label, submit, intent, encType, className = "btn", child
         </Form>
       </dialog>
     </>
+  );
+}
+
+const snapshot = (form: HTMLFormElement) => JSON.stringify([...new FormData(form)]);
+
+/** 改了還沒存就要離開時先問；送出表單、存好後的轉頁都不擋。 */
+export function useUnsaved(form: RefObject<HTMLFormElement | null>) {
+  const saved = useRef("");
+  useEffect(() => { saved.current = snapshot(form.current!); }, [form]);
+  const dirty = () => !!form.current && snapshot(form.current) !== saved.current;
+  useBeforeUnload((ev) => { if (dirty()) ev.preventDefault(); });
+  return useBlocker(({ currentLocation, nextLocation }) => currentLocation.pathname !== nextLocation.pathname && dirty());
+}
+
+export function Leave({ blocker }: { blocker: Blocker }) {
+  const ref = useRef<HTMLDialogElement>(null);
+  const blocked = blocker.state === "blocked";
+  useEffect(() => { if (blocked) ref.current?.showModal(); }, [blocked]);
+  function closed() {
+    const leave = ref.current!.returnValue === "leave";
+    ref.current!.returnValue = "";
+    if (leave) blocker.proceed?.();
+    else blocker.reset?.();
+  }
+  return (
+    <dialog ref={ref} className="confirm" aria-labelledby="leave-title" onClose={closed}>
+      <form method="dialog">
+        <h2 id="leave-title">放棄還沒儲存的變更？</h2>
+        <div className="row">
+          <button className="btn btn--line" value="stay">繼續編輯</button>
+          <button className="btn btn--danger" value="leave">放棄變更</button>
+        </div>
+      </form>
+    </dialog>
   );
 }
 

@@ -80,7 +80,7 @@ class JdbcRepositoryTest {
 
     @Test
     void flywayAppliesSchema() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("8");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("10");
         assertThat(flyway.info().pending()).isEmpty();
     }
 

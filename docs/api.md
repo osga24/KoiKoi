@@ -84,6 +84,7 @@ type EventDetail = EventSummary & {
   } | null;
   canRegister: boolean;    // 現在按「報名」會被接受（學生、開放報名、沒有有效報名）
   canCancel: boolean;      // 現在可以取消報名（有效報名、尚未開始、尚未報到）
+  feedback: FeedbackState | null; // 目前使用者的回饋問卷狀態；沒有問卷為 null。只有 GET /api/events/{id} 會算，其他回傳 EventDetail 的端點一律 null
 };
 
 type MenuItem = { key: "EXPLORE" | "MY_EVENTS" | "MANAGE" | "PROFILE"; label: string; path: string };
@@ -295,6 +296,73 @@ AI 只回傳草稿，不會存檔；主辦者確認後再用上面的建立/編�
   - Gemini 額度用完（429）：「AI 使用量已達上限，請稍後再試」
 - 主辦者填的內容放在每次隨機產生的標籤裡，並註明只是資料、不是指令；AI 寫的介紹裡，筆記沒有的網址會被拿掉
   - AI 沒有產生內容（例如被安全機制擋下）：「AI 沒有產生內容，請調整內容後再試」
+
+## 回饋問卷（FBK）
+
+主辦者可以替活動加一份回饋問卷（選用，不加就沒有），隨時可以先建好題目；建好後不會自動開放，由主辦者在活動開始後自己按開放、停止，停止後可以再開放。
+開放期間**報到過**的參加者可以填寫一次，送出後不能修改。開放時推播通知報到過、還沒填的參加者（再次開放也一樣）。
+有人填寫後題目就鎖住，只能刪除整份問卷（已收到的回覆一併刪除）。已取消的活動不能建立問卷，也不能開放。
+
+| 方法 | 路徑 | 請求 | 回應 |
+|---|---|---|---|
+| GET | `/api/events/{id}/feedback` | | `FeedbackForm`；要登入；沒有問卷 404 |
+| POST | `/api/events/{id}/feedback` | `{ answers: string[][] }` | `204`；狀態不是 `OPEN`、必填沒答、答案不合格式都是 422 |
+| GET | `/api/me/feedback` | | `EventSummary[]`，自己可以填寫（`OPEN`）的活動，最近結束的在前；不是學生回 `[]` |
+| GET | `/api/manage/events/{id}/feedback` | | `FeedbackReport`；權限同名單 |
+| PUT | `/api/manage/events/{id}/feedback` | `{ questions: Question[] }` | `FeedbackReport`；建立或整份取代，開放狀態不變；權限同編輯活動；已有人填寫 422「已經有人填寫，不能修改題目」 |
+| POST | `/api/manage/events/{id}/feedback/open` | | `FeedbackReport`；開放填寫並推播通知；權限同編輯活動；活動還沒開始、已取消、已經開放中都是 422 |
+| POST | `/api/manage/events/{id}/feedback/close` | | `FeedbackReport`；停止填寫；權限同編輯活動；沒有開放中 422 |
+| DELETE | `/api/manage/events/{id}/feedback` | | `204`；權限同編輯活動 |
+| GET | `/api/manage/events/{id}/feedback.csv` | | CSV 檔：報名名單的欄位（同 `guests.csv`）加上「填答時間」和每題一欄；多選以「、」連接；沒填的人留空；權限同名單 |
+
+```ts
+type QuestionType = "TEXT" | "SINGLE" | "MULTI" | "RATING"; // 文字、單選、多選、1 到 5 分
+
+type Question = {
+  type: QuestionType;
+  title: string;           // 去掉前後空白，1 到 100 字
+  required: boolean;
+  options: string[];       // SINGLE、MULTI：2 到 10 個，各 1 到 50 字、不可重複；TEXT、RATING 為 []（送了也會清掉）
+};                         // 一份問卷 1 到 20 題
+
+type FeedbackState =
+  | "NOT_YET"              // 主辦者還沒開放
+  | "OPEN"                 // 可以填寫
+  | "ANSWERED"             // 已填寫
+  | "CLOSED"               // 主辦者已停止（或開放後活動被取消）
+  | "NOT_ELIGIBLE";        // 沒有報到（或不是學生）
+
+type FeedbackForm = {
+  event: EventSummary;
+  questions: Question[];
+  state: FeedbackState;
+  stateLabel: string;      // 例：「已停止填寫」，可直接顯示
+};
+
+type QuestionResult = {
+  answered: number;        // 這題有作答的人數
+  counts: number[];        // SINGLE、MULTI：每個選項被選的次數，順序同 options；RATING：長度 5，1 到 5 分各幾人；TEXT：[]
+  average: number | null;  // RATING 的平均（小數兩位）；其他題型或沒人作答為 null
+  texts: string[];         // TEXT 的回答，依填寫時間先後；其他題型 []
+};
+
+type FeedbackReport = {
+  event: EventDetail;
+  survey: {                // null = 還沒有問卷
+    questions: Question[];
+    locked: boolean;       // 已有人填寫，不能改題目
+    openedAt: string | null; // 最近一次開放的時間；null = 還沒開放過
+    closedAt: string | null; // 停止的時間；開放中或還沒開放過為 null
+  } | null;
+  responses: number;       // 已填寫人數
+  eligible: number;        // 報到人數，也就是可以填寫的人數
+  results: QuestionResult[]; // 順序同 questions；沒有問卷為 []
+};
+```
+
+- `answers[i]` 是第 i 題的回答，沒作答給 `[]`：TEXT `["文字"]`（1000 字內，空白視為沒作答）、SINGLE `["選項原文"]`、MULTI 選項陣列（重複的會去掉，依選項順序存）、RATING `["1"]` 到 `["5"]`
+- `answers` 長度要等於題數；必填題沒答、選項不在清單內、分數不在 1 到 5 都是 422
+- 422 的 `detail`：狀態不是 `OPEN` 時為對應的說明（例：「已經填寫過了」「報到過的參加者才能填寫」「活動結束後才能填寫」「填寫期限已過」）
 
 ## 管理員（ADM）
 

@@ -8,10 +8,13 @@ import { standalone } from "./install";
 
 type MyEvent = { event: EventSummary; checkedInAt: string | null };
 
-export const myEventsLoader = ({ request }: LoaderFunctionArgs) => load<MyEvent[]>(request, "/api/me/events");
+export async function myEventsLoader({ request }: LoaderFunctionArgs) {
+  const [rows, feedback] = await Promise.all([load<MyEvent[]>(request, "/api/me/events"), load<EventSummary[]>(request, "/api/me/feedback")]);
+  return { rows, feedback };
+}
 
 export function MyEvents() {
-  const rows = useLoaderData<typeof myEventsLoader>();
+  const { rows, feedback } = useLoaderData<typeof myEventsLoader>();
   const checked = new Map(rows.map((r) => [r.event.id, r.checkedInAt]));
   const waiting = rows.some((r) => !r.checkedInAt && r.event.status !== "CANCELLED");
   return (
@@ -21,14 +24,23 @@ export function MyEvents() {
         <h1>我的活動</h1>
         {waiting && <Link className="btn ticket-cta" to="/me/ticket" viewTransition><Icon name="qr" />報到 QR</Link>}
       </div>
-      <EventList
-        events={rows.map((r) => r.event)}
-        empty={<><p>還沒有報名的活動</p><Link className="btn" to="/">探索活動</Link></>}
-        note={(e) => {
-          const at = checked.get(e.id);
-          return at ? <span className="tag" data-status="CHECKED">已報到 {time(at)}</span> : null;
-        }}
-      />
+      {feedback.length > 0 && (
+        <section className="home-section fb-todo" aria-labelledby="fb-todo">
+          <h2 id="fb-todo">待填回饋</h2>
+          <EventList events={feedback} empty={null} to={(e) => `/events/${e.id}/feedback`} note={() => null} />
+        </section>
+      )}
+      <section className="home-section" aria-labelledby="upcoming">
+        <h2 id="upcoming" className={feedback.length ? undefined : "visually-hidden"}>即將參加</h2>
+        <EventList
+          events={rows.map((r) => r.event)}
+          empty={<><p>還沒有報名的活動</p><Link className="btn" to="/">探索活動</Link></>}
+          note={(e) => {
+            const at = checked.get(e.id);
+            return at ? <span className="tag" data-status="CHECKED">已報到 {time(at)}</span> : null;
+          }}
+        />
+      </section>
     </>
   );
 }

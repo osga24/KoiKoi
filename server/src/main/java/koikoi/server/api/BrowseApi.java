@@ -26,7 +26,9 @@ import koikoi.core.event.EventView;
 import koikoi.core.event.Registration;
 import koikoi.core.service.EventFinder;
 import koikoi.core.service.EventService;
+import koikoi.core.service.SurveyService;
 import koikoi.core.service.UnitService;
+import koikoi.core.survey.FeedbackState;
 import koikoi.core.unit.Unit;
 import koikoi.core.unit.UnitType;
 import koikoi.core.user.User;
@@ -38,12 +40,14 @@ public class BrowseApi {
     private final EventService events;
     private final EventFinder finder;
     private final UnitService units;
+    private final SurveyService surveys;
     private final Clock clock;
 
-    public BrowseApi(EventService events, EventFinder finder, UnitService units, Clock clock) {
+    public BrowseApi(EventService events, EventFinder finder, UnitService units, SurveyService surveys, Clock clock) {
         this.events = events;
         this.finder = finder;
         this.units = units;
+        this.surveys = surveys;
         this.clock = clock;
     }
 
@@ -71,7 +75,8 @@ public class BrowseApi {
 
     @GetMapping("/events/{eventId}")
     public EventDetail event(User me, @PathVariable String eventId) {
-        return EventDetail.of(events.view(me, eventId), LocalDateTime.now(clock));
+        EventView v = events.view(me, eventId);
+        return EventDetail.of(v, LocalDateTime.now(clock), surveys.stateFor(me, v.event(), v.registration()));
     }
 
     @GetMapping("/units")
@@ -118,17 +123,21 @@ public class BrowseApi {
     public record CategoryInfo(EventCategory id, String label) {
     }
 
-    /** {@code inviteCode} 只給主辦者，其他人是 null。 */
+    /** {@code inviteCode} 只給主辦者，其他人是 null；{@code feedback} 只在活動頁計算，沒有問卷為 null。 */
     public record EventDetail(@JsonUnwrapped EventSummary summary, String description, String bannerId,
             CoverLayout coverLayout, String inviteCode, boolean canManage, MyRegistration registration,
-            boolean canRegister, boolean canCancel) {
+            boolean canRegister, boolean canCancel, FeedbackState feedback) {
         static EventDetail of(EventView v, LocalDateTime now) {
+            return of(v, now, null);
+        }
+
+        static EventDetail of(EventView v, LocalDateTime now, FeedbackState feedback) {
             Registration r = v.registration();
             return new EventDetail(EventSummary.of(v.event(), now), v.event().getDescription(),
                     v.event().getBannerId(), v.event().getCoverLayout(),
                     v.canManage() ? v.event().getInviteCode() : null, v.canManage(),
                     r == null ? null : new MyRegistration(r.isActive(), r.getRegisteredAt(), r.getCheckedInAt()),
-                    v.canRegister(), v.canCancel());
+                    v.canRegister(), v.canCancel(), feedback);
         }
     }
 

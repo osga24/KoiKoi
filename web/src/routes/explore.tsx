@@ -240,6 +240,8 @@ export function EventPage() {
           ) : (
             <p className="tag" data-status={e.status}>{e.statusLabel}</p>
           )}
+          {e.feedback === "OPEN" && <Link className="btn" to={`/events/${e.id}/feedback`}>填寫回饋</Link>}
+          {e.feedback === "ANSWERED" && <p className="state" data-tone="ok">已填寫回饋</p>}
           {e.canManage && <Link className="btn btn--quiet" to={`/manage/events/${e.id}`}>管理活動</Link>}
         </div>
       </section>
