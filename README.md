@@ -75,7 +75,7 @@ docker compose up -d --build
 - 更新：`git pull && docker compose up -d --build`（資料庫結構由 Flyway 自動升級）
 - 備份：`docker compose exec postgres pg_dump -U koikoi koikoi > koikoi-$(date +%F).sql`
 - 沒設定 SMTP 時，驗證碼印在後端 log：`docker compose logs -f server`
-- 設定 `KOIKOI_OLLAMA_URL`（自架）或 `KOIKOI_GEMINI_API_KEY` 後才會啟用 AI 找活動與活動草稿，產生圖片只支援 Gemini
+- 設定 `KOIKOI_OLLAMA_URL`（自架）或 `KOIKOI_GEMINI_API_KEY` 後才會啟用 AI 找活動與活動草稿（Ollama 優先）；產生圖片要設定 `KOIKOI_OPENAI_API_KEY` 或 `KOIKOI_GEMINI_API_KEY`（OpenAI 優先）
 
 Caddy 依路徑分流（[`deploy/Caddyfile`](deploy/Caddyfile)）：
 

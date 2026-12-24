@@ -6,7 +6,7 @@ import java.util.Map;
 import koikoi.core.exception.DeliveryException;
 import tools.jackson.databind.JsonNode;
 
-/** 會寫文字的模型。用哪一個由設定決定：有 koikoi.ai.ollama-url 用 {@link Ollama}，否則用 {@link Gemini}。 */
+/** 會寫文字的模型。用哪一個由設定決定：有 koikoi.ai.ollama-url 用 {@link Ollama}，否則用 {@link Gemini}；OpenAI 只負責圖片。 */
 public interface TextModel {
     boolean enabled();
 

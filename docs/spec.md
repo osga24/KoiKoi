@@ -413,7 +413,7 @@ koikoi/
 │   └── exception/
 ├── server/src/main/java/koikoi/server/
 │   ├── api/  security/  mail/  config/  push/
-│   ├── ai/            TextModel、Ollama、Gemini、AiEventMatcher
+│   ├── ai/            TextModel、ImageModel、Ollama、Gemini、OpenAi、AiEventMatcher
 │   ├── persistence/   JdbcRepository 與各實作、SpringTransactionRunner
 │   └── resources/
 │       ├── db/migration/   Flyway 資料庫結構
@@ -442,7 +442,7 @@ koikoi/
 | 推播 | `com.interaso:webpush`（VAPID、aes128gcm），只依賴 kotlin-stdlib，加密用 JDK 內建 | `nl.martijndwars:web-push` 還綁著 2021 年的 BouncyCastle 1.70 |
 | QR code | 現成的 JavaScript 產生與解碼函式庫 | Safari 沒有 `BarcodeDetector` |
 | AI 文字 | 自架 Ollama（`qwen3.5:9b`）或 Gemini Interactions API（store: false），由設定決定；以 JDK `HttpClient` 呼叫 | 請求很少，不值得多一個 SDK 依賴；自架時資料不離開自己的主機 |
-| AI 圖片 | Gemini Interactions API | Ollama 上的模型不能產生圖片 |
+| AI 圖片 | OpenAI Images API（`gpt-image-2.5-flare`，低畫質）或 Gemini Interactions API，有 OpenAI 金鑰時用 OpenAI | Ollama 上的模型不能產生圖片；OpenAI 低畫質一張約 US$0.006，比 Gemini 便宜 |
 | 測試 | JUnit；`core` 時間相關邏輯注入 `java.time.Clock`；資料庫測試用 Testcontainers | |
 
 ---
@@ -734,12 +734,19 @@ classDiagram
         +enabled() boolean
         +json(String prompt, Map schema, Duration timeout) JsonNode
     }
+    class ImageModel {
+        <<interface>>
+        +enabled() boolean
+        +image(String prompt) Image
+    }
     EventFinder ..> EventQuery
     EventFinder --> EventMatcher
     EventMatcher <|.. AiEventMatcher
     AiEventMatcher --> TextModel
     TextModel <|.. Ollama
     TextModel <|.. Gemini
+    ImageModel <|.. Gemini
+    ImageModel <|.. OpenAi
 ```
 
 - `Repository`、`TransactionRunner`、`CsvImporter`、`CsvExporter` 在 `core`；`JdbcRepository` 系列與 `SpringTransactionRunner` 在 `server`
@@ -754,7 +761,7 @@ classDiagram
 | `getMenu()` 多型 | 選單由身分加上角色組成：學生有「探索、我的活動、個人檔案」；有主辦者或管理員角色再加「管理」；管理員的後台入口放在個人檔案頁。頁面只負責畫出來，對應題目的 `displayMenu()` |
 | `Registerable` | `Event` 實作報名、取消與額滿檢查 |
 | `CheckInMethod` | 報到方式的策略介面：`RollingQrCheckIn` 透過 `RollingCode` 驗證動態碼（M2 換成公鑰驗章，介面不變），`ManualCheckIn` 以學號查詢。之後要加刷學生證，只需新增一個實作 |
-| `EventMatcher` 與 `TextModel` | 兩層介面分開「找活動需要什麼」和「用哪一家 AI」：`core` 的 `EventFinder` 只認得 `EventMatcher`；`server` 的 `AiEventMatcher` 再透過 `TextModel` 使用 `Ollama` 或 `Gemini`，換模型不用改業務規則 |
+| `EventMatcher` 與 `TextModel` | 兩層介面分開「找活動需要什麼」和「用哪一家 AI」：`core` 的 `EventFinder` 只認得 `EventMatcher`；`server` 的 `AiEventMatcher` 再透過 `TextModel` 使用 `Ollama` 或 `Gemini`，換模型不用改業務規則。產生圖片另外透過 `ImageModel` 使用 `OpenAi` 或 `Gemini`，文字和圖片可以交給不同家 |
 | Template Method | `CsvImporter` / `CsvExporter` 固定編碼判斷、逐列驗證、跳脫與寫檔流程，子類別只定義欄位；`JdbcRepository` 同理 |
 | Repository | `core` 只依賴 `Repository` 與 `TransactionRunner` 介面，不認得資料庫；單元測試可以用記憶體版實作 |
 

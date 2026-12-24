@@ -63,14 +63,14 @@ public class AiApi {
     private static final Duration DRAFT_TIMEOUT = Duration.ofSeconds(60);
 
     private final TextModel text;
-    private final Gemini gemini;
+    private final ImageModel image;
     private final Images images;
     private final UnitService units;
     private final Clock clock;
 
-    public AiApi(TextModel text, Gemini gemini, Images images, UnitService units, Clock clock) {
+    public AiApi(TextModel text, ImageModel image, Images images, UnitService units, Clock clock) {
         this.text = text;
-        this.gemini = gemini;
+        this.image = image;
         this.images = images;
         this.units = units;
         this.clock = clock;
@@ -78,7 +78,7 @@ public class AiApi {
 
     @GetMapping("/api/manage/ai")
     public Status status() {
-        return new Status(text.enabled(), gemini.enabled());
+        return new Status(text.enabled(), image.enabled());
     }
 
     /** 從主辦者的筆記整理出活動欄位並寫介紹；看不出來的欄位回傳 null，由前端決定要不要填。 */
@@ -110,9 +110,9 @@ public class AiApi {
 
     @PostMapping("/api/manage/ai/image")
     public ImageRef image(User me, @RequestBody EventInput input) {
-        check(gemini.enabled(), me, input);
+        check(image.enabled(), me, input);
         images.requireQuota(me.getId());
-        return new ImageRef(images.save(me.getId(), gemini.image(imagePrompt(input))));
+        return new ImageRef(images.save(me.getId(), image.image(imagePrompt(input))));
     }
 
     /** 公開：活動頁直接用 {@code <img>} 顯示。id 是隨機的，內容不會變，可以永久快取。 */
@@ -275,7 +275,7 @@ public class AiApi {
         return t.codePointCount(0, t.length()) <= max ? t : t.substring(0, t.offsetByCodePoints(0, max)).strip();
     }
 
-    /** 圖片只有 Gemini 能產生，所以和文字分開。 */
+    /** 文字和圖片可能由不同的 AI 負責（見 {@link TextModel}、{@link ImageModel}），所以分開。 */
     public record Status(boolean text, boolean image) {
     }
 

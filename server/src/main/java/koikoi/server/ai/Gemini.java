@@ -26,7 +26,7 @@ import tools.jackson.databind.node.MissingNode;
  * 金鑰只放在標頭，不寫進網址或 log。
  */
 @Component
-public class Gemini implements TextModel, AutoCloseable {
+public class Gemini implements TextModel, ImageModel, AutoCloseable {
     private static final Logger log = LoggerFactory.getLogger(Gemini.class);
     private static final String API_REVISION = "2026-05-20";
     private static final Duration RETRY_DELAY = Duration.ofSeconds(1);
@@ -59,7 +59,7 @@ public class Gemini implements TextModel, AutoCloseable {
         }
     }
 
-    /** 正方形圖片；只收 JPEG 或 PNG。 */
+    @Override
     public Image image(String prompt) {
         JsonNode block = output(ai.imageModel(), prompt, Map.of("type", "image", "mime_type", "image/jpeg",
                 "aspect_ratio", "1:1", "image_size", "1K"), "image", Duration.ofSeconds(90));
