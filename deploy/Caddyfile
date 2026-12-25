@@ -6,8 +6,8 @@
 		reverse_proxy server:8080
 	}
 
-	# 分享預覽：封面圖，以及活動頁、個人頁加上 og 標籤的 HTML（規則同 web/og.ts）
-	@cover path_regexp ^/(covers/|events/[A-Za-z0-9]{1,32}/?$|users/[A-Za-z0-9_]{1,32}/?$)
+	# 分享預覽：封面圖，以及活動頁、個人頁、證明頁加上 og 標籤的 HTML（規則同 web/og.ts）
+	@cover path_regexp ^/(covers/|events/[A-Za-z0-9]{1,32}/?$|users/[A-Za-z0-9_]{1,32}/?$|certificates/[A-Za-z0-9]{1,32}/?$)
 	handle @cover {
 		reverse_proxy cover:8081
 	}

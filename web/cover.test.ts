@@ -1,8 +1,8 @@
 import { test } from "node:test";
 import assert from "node:assert/strict";
 import { render } from "takumi-js";
-import { cover, glyph, renderCover, renderUserCover, textOn } from "./cover.ts";
-import { escape, H, originOf, W, when, withOg, withUserOg } from "./og.ts";
+import { cover, glyph, renderCertCover, renderCover, renderUserCover, textOn } from "./cover.ts";
+import { escape, H, originOf, W, when, withCertOg, withOg, withUserOg } from "./og.ts";
 
 test("字色挑對比高的那個", () => {
   assert.equal(textOn("#1971c2"), "#ffffff");
@@ -110,6 +110,32 @@ test("沒有自我介紹時用參與統計當描述", () => {
 test("個人檔案畫得出 PNG，有頭貼和沒頭貼都可以", async () => {
   const avatar = await render({ type: "container", style: { width: 64, height: 64, backgroundColor: "#2f9e44" }, children: [] }, { width: 64, height: 64, format: "jpeg" });
   for (const png of [await renderUserCover(user), await renderUserCover({ ...user, avatarId: "a-1" }, avatar)].map((b) => Buffer.from(b))) {
+    assert.equal(png.subarray(1, 4).toString(), "PNG");
+    assert.equal(png.readUInt32BE(16), W);
+    assert.equal(png.readUInt32BE(20), H);
+  }
+});
+
+const cert = {
+  code: "C202R8NR60NWNKDAX", valid: true, name: `<b>"陳怡君"</b>`, checkedInAt: "2026-12-24T19:54:00",
+  event: { id: "E9101", title: "期末服務學習成果發表", unit: { name: "課外活動指導組", color: "#d9480f" }, location: "活動中心 2F",
+    startTime: "2026-12-24T19:49:00", endTime: "2026-12-24T22:49:00", creditHours: 2 },
+};
+
+test("證明頁的 og 標籤有跳脫；失效時不放姓名", () => {
+  const html = withCertOg("<head><title>KoiKoi</title></head>", cert, "https://koikoi.tw");
+  assert.match(html, /<title>&#60;b&#62;&#34;陳怡君&#34;&#60;\/b&#62;的參與證明 - KoiKoi<\/title>/);
+  assert.match(html, /og:description" content="課外活動指導組「期末服務學習成果發表」，12\/24（週四） 19:49–22:49"/);
+  assert.match(html, /og:url" content="https:\/\/koikoi.tw\/certificates\/C202R8NR60NWNKDAX"/);
+  assert.match(html, /og:image" content="https:\/\/koikoi.tw\/covers\/certificates\/C202R8NR60NWNKDAX.png"/);
+  const invalid = withCertOg("<head><title>KoiKoi</title></head>", { ...cert, valid: false, checkedInAt: null }, "https://koikoi.tw");
+  assert.match(invalid, /<title>參與證明（已失效） - KoiKoi<\/title>/);
+  assert.ok(!invalid.includes("陳怡君"));
+});
+
+test("參與證明畫得出 PNG，有效和失效都可以", async () => {
+  for (const c of [cert, { ...cert, valid: false, checkedInAt: null, event: { ...cert.event, creditHours: null } }]) {
+    const png = Buffer.from(await renderCertCover(c));
     assert.equal(png.subarray(1, 4).toString(), "PNG");
     assert.equal(png.readUInt32BE(16), W);
     assert.equal(png.readUInt32BE(20), H);

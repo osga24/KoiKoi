@@ -7,7 +7,7 @@ import { ogFor, originOf } from "./og.ts";
 
 const API = "http://localhost:8080";
 
-// 開發時（含 pnpm tunnel）活動頁和公開個人頁也帶分享預覽；正式環境由 cover.ts 負責。後端沒開或查不到就照常回 SPA
+// 開發時（含 pnpm tunnel）活動頁、公開個人頁和證明頁也帶分享預覽；正式環境由 cover.ts 負責。後端沒開或查不到就照常回 SPA
 const sharePreview = (): Plugin => ({
   name: "koikoi-share-preview",
   apply: "serve",

@@ -1,11 +1,11 @@
 // 活動封面：沒有橫幅時的分享預覽，從活動資料即時畫出 1200×630 的圖；
-// 公開個人檔案的分享預覽圖也在這裡畫；並替 /events/:id、/users/:key 的 HTML 加上分享預覽用的 og 標籤
+// 公開個人檔案、參與證明的分享預覽圖也在這裡畫；並替 /events/:id、/users/:key、/certificates/:code 的 HTML 加上 og 標籤
 import { createServer, type IncomingMessage, type ServerResponse } from "node:http";
 import { createHash } from "node:crypto";
 import { readFile } from "node:fs/promises";
 import { render } from "takumi-js";
 import type { Node } from "takumi-js/helpers";
-import { EVENT_PAGE, fetchEvent as fetchFrom, fetchUser, H, ogFor, originOf, USER_PAGE, W, when, type Ev as Cover, type User } from "./og.ts";
+import { CERT_PAGE, EVENT_PAGE, fetchCertificate, fetchEvent as fetchFrom, fetchUser, H, ogFor, originOf, USER_PAGE, W, when, type Cert, type Ev as Cover, type User } from "./og.ts";
 
 const INK = "#14203e";
 const ACCENT = "#e3401f";
@@ -98,6 +98,35 @@ export function userCover(u: User, icon: Uint8Array, avatar?: Uint8Array): Node 
   ]);
 }
 
+// 參與證明：淺底、左邊單位色直條，上排標示有效與否，下面姓名、活動與時數；失效時不放姓名
+export function certCover(c: Cert, icon: Uint8Array): Node {
+  const e = c.event;
+  const valid = c.valid;
+  const facts = [e.unit.name, when(e.startTime, e.endTime), e.creditHours != null ? `${e.creditHours} 小時` : ""].filter(Boolean).join("・");
+  return box({ width: W, height: H, display: "flex", backgroundColor: "#f4f6fb", color: INK, fontFamily: "Noto Sans TC" }, [
+    box({ width: 28, height: H, flexShrink: 0, backgroundColor: HEX.test(e.unit.color) ? e.unit.color : ACCENT }, []),
+    box({ flexGrow: 1, minWidth: 0, padding: 72, display: "flex", flexDirection: "column", justifyContent: "space-between" }, [
+      box({ display: "flex", alignItems: "center", justifyContent: "space-between" }, [
+        box({ display: "flex", alignItems: "center", gap: 20 }, [
+          text("參與證明", { fontSize: 34, fontWeight: 700 }),
+          box({ paddingLeft: 18, paddingRight: 18, paddingTop: 4, paddingBottom: 4, borderRadius: 999, backgroundColor: valid ? "#e2f2e7" : "#fbe4e4" }, [
+            text(valid ? "有效" : "已失效", { fontSize: 26, fontWeight: 700, color: valid ? "#1f7a3d" : "#b42318" }),
+          ]),
+        ]),
+        box({ display: "flex", alignItems: "center", gap: 14 }, [
+          { type: "image", src: icon, width: 40, height: 40, style: { borderRadius: 10 } },
+          text("KoiKoi", { fontSize: 26, fontWeight: 700 }),
+        ]),
+      ]),
+      box({ display: "flex", flexDirection: "column", gap: 18, overflowWrap: "anywhere" }, [
+        ...(valid ? [text(c.name, { fontSize: 80, fontWeight: 700, lineHeight: 1.15, lineClamp: 1 })] : []),
+        text(e.title, { fontSize: valid ? 42 : 64, fontWeight: 700, lineHeight: 1.3, lineClamp: 2, color: valid ? "#343f58" : INK }),
+        text(facts, { fontSize: 28, color: "#5b6375", lineClamp: 1 }),
+      ]),
+    ]),
+  ]);
+}
+
 // @fontsource 已把 Noto Sans TC 切成上百個 unicode-range 子集；只登記，畫圖時用到哪些字才讀哪些檔
 const FONT_DIR = new URL("./node_modules/@fontsource/noto-sans-tc/", import.meta.url);
 async function fontFaces(weight: number) {
@@ -118,6 +147,7 @@ const icon = await readFile(new URL("./public/icon.png", import.meta.url));
 
 export const renderCover = (e: Cover, art?: Uint8Array) => render(cover(e, icon, art), { width: W, height: H, format: "png", fonts });
 export const renderUserCover = (u: User, avatar?: Uint8Array) => render(userCover(u, icon, avatar), { width: W, height: H, format: "png", fonts });
+export const renderCertCover = (c: Cert) => render(certCover(c, icon), { width: W, height: H, format: "png", fonts });
 
 // .env 裡留空的值當成沒設定
 const API = process.env.KOIKOI_API || "http://localhost:8080";
@@ -170,8 +200,9 @@ const server = createServer(async (req, res) => {
   const url = new URL(req.url ?? "/", "http://x");
   const path = url.pathname;
   const userImg = path.match(/^\/covers\/users\/([A-Za-z0-9_]{1,32})\.png$/);
+  const certImg = path.match(/^\/covers\/certificates\/([A-Za-z0-9]{1,32})\.png$/);
   const img = path.match(/^\/covers\/([A-Za-z0-9]{1,32})\.png$/);
-  const page = path.match(EVENT_PAGE) ?? path.match(USER_PAGE);
+  const page = path.match(EVENT_PAGE) ?? path.match(USER_PAGE) ?? path.match(CERT_PAGE);
   try {
     if (req.method !== "GET" && req.method !== "HEAD") {
       res.writeHead(405, { Allow: "GET, HEAD" }).end();
@@ -185,6 +216,11 @@ const server = createServer(async (req, res) => {
       // 只取畫圖用到的欄位，本學期場次之類的變了不必重畫
       const fields: User = { id: u.id, handle: u.handle, name: u.name, avatarId: u.avatarId, bio: u.bio, totalCount: u.totalCount, totalHours: u.totalHours };
       await sendCover(req, res, `users/${u.id}`, fields, async () => renderUserCover(fields, u.avatarId ? await fetchArt(u.avatarId) : undefined));
+    } else if (certImg) {
+      const c = await fetchCertificate(API, certImg[1]);
+      if (!c) return void res.writeHead(404).end();
+      // 整份回應當 ETag 的依據：活動已結束，會變的只有有效與否
+      await sendCover(req, res, `certificates/${c.code}`, c, () => renderCertCover(c));
     } else if (img) {
       const e = await fetchEvent(img[1]);
       if (!e) return void res.writeHead(404).end();
