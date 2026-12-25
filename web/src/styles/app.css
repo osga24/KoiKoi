@@ -246,6 +246,7 @@ details[open] > summary.news-head::after { transform: translateY(25%) rotate(-13
 }
 .history > li > a { flex-basis: 100%; font-weight: 600; text-decoration: none; }
 .history > li > a:hover { text-decoration: underline; }
+.history-end { margin-inline-start: auto; }
 .guests > li > :first-child, .members > li > :first-child, .units > li > :first-child { flex: 1 1 12rem; min-width: 0; overflow-wrap: anywhere; }
 .units a { display: inline-flex; align-items: center; gap: var(--space-sm); font-weight: 600; text-decoration: none; }
 .units a:hover { text-decoration: underline; }

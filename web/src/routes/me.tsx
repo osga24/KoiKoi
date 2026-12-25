@@ -133,7 +133,17 @@ export function Ticket() {
 
 export const profileLoader = ({ request }: LoaderFunctionArgs) => load<Profile>(request, "/api/me/profile");
 
-export async function logoutAction(_: ActionFunctionArgs) {
+// 參與紀錄的「參與證明」按鈕送活動 ID，沒帶就是登出
+export async function profileAction({ request }: ActionFunctionArgs) {
+  const eventId = (await request.formData()).get("certificate");
+  if (eventId) {
+    try {
+      const c = await api<Certificate>(`/api/events/${eventId}/certificate`, { method: "POST" });
+      return redirect(`/certificates/${c.code}`);
+    } catch (e) {
+      return failure(e, request);
+    }
+  }
   await unsubscribe().catch(() => {});
   await api("/api/auth/logout", { method: "POST" });
   return redirect("/");
@@ -149,6 +159,7 @@ export function ProfilePage() {
         <Link className="btn btn--line" to="/me/profile/edit">編輯</Link>
         {me.publicProfile && <ShareLink path={`/users/${me.handle ?? me.id}`} title={me.name ?? ""} />}
       </Head>
+      <Alert data={useActionData()} />
       <Participation p={p} empty={<><p>還沒有參與紀錄</p><Link className="btn" to="/">探索活動</Link></>} />
       {p.absent.length > 0 && (
         <section className="block">
@@ -175,6 +186,12 @@ function History({ events }: { events: Profile["absent"] }) {
           <span className="meta">{day(e.startTime)}</span>
           <span className="meta">{e.unitName}</span>
           {e.creditHours != null && <span className="meta num">{e.creditHours} 小時</span>}
+          {e.certificate === "AVAILABLE" && (
+            <Form method="post" className="history-end">
+              <Submit className="btn btn--quiet" name="certificate" value={e.id}>參與證明</Submit>
+            </Form>
+          )}
+          {e.certificate === "NEEDS_FEEDBACK" && <span className="meta history-end">填寫回饋後可取得證明</span>}
         </li>
       ))}
     </ul>

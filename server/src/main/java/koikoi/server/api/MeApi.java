@@ -6,6 +6,7 @@ import java.math.BigDecimal;
 import java.time.Clock;
 import java.time.LocalDateTime;
 import java.util.List;
+import java.util.function.Function;
 
 import org.springframework.http.MediaType;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -18,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import koikoi.core.event.Registration;
+import koikoi.core.profile.CertificateState;
 import koikoi.core.profile.ParticipationSummary;
 import koikoi.core.service.AuthService;
 import koikoi.core.service.CertificateService;
@@ -70,8 +72,10 @@ public class MeApi {
     @GetMapping("/me/profile")
     public Profile profile(User me) {
         ParticipationSummary s = events.participation(me);
-        return new Profile(s.totalCount(), s.totalHours(), s.thisSemesterCount(), SemesterRecord.of(s),
-                s.absent().stream().map(ProfileEvent::of).toList());
+        return new Profile(s.totalCount(), s.totalHours(), s.thisSemesterCount(),
+                // shortcut: 每筆已結束的紀錄各查一次問卷（N+1），紀錄上百筆變慢時改成一次查出
+                SemesterRecord.of(s, certificates::stateFor),
+                s.absent().stream().map(r -> ProfileEvent.of(r, null)).toList());
     }
 
     @PutMapping("/me")
@@ -100,7 +104,7 @@ public class MeApi {
         User user = auth.publicProfile(key);
         ParticipationSummary s = events.publicParticipation(user);
         return new PublicProfile(user.getId(), user.getHandle(), user.getName(), user.getAvatarId(), user.getBio(),
-                s.totalCount(), s.totalHours(), s.thisSemesterCount(), SemesterRecord.of(s));
+                s.totalCount(), s.totalHours(), s.thisSemesterCount(), SemesterRecord.of(s, r -> null));
     }
 
     /** 取得參與證明（已經取得過就是同一張）；沒報到、活動還沒結束或還沒填必要的回饋問卷都是 422。 */
@@ -148,19 +152,21 @@ public class MeApi {
     public record ProfileInput(String name, String bio, boolean publicProfile, String handle) {
     }
 
+    /** @param certificate 每筆紀錄的參與證明狀態；公開個人檔案一律給 null */
     public record SemesterRecord(String semester, int count, BigDecimal hours, List<ProfileEvent> events) {
-        static List<SemesterRecord> of(ParticipationSummary s) {
+        static List<SemesterRecord> of(ParticipationSummary s, Function<Registration, CertificateState> certificate) {
             return s.semesters().stream().map(g -> new SemesterRecord(g.semester().toString(), g.count(), g.hours(),
-                    g.registrations().stream().map(ProfileEvent::of).toList())).toList();
+                    g.registrations().stream().map(r -> ProfileEvent.of(r, certificate.apply(r))).toList())).toList();
         }
     }
 
+    /** {@code certificate} 只有本人的參與紀錄會算，同活動頁的 {@code EventDetail.certificate}。 */
     public record ProfileEvent(String id, String title, String unitName, LocalDateTime startTime,
-            BigDecimal creditHours) {
-        static ProfileEvent of(Registration r) {
+            BigDecimal creditHours, CertificateState certificate) {
+        static ProfileEvent of(Registration r, CertificateState certificate) {
             var e = r.getEvent();
             return new ProfileEvent(e.getId(), e.getTitle(), e.getUnit().getName(), e.getStartTime(),
-                    e.getCreditHours());
+                    e.getCreditHours(), certificate);
         }
     }
 }

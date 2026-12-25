@@ -106,6 +106,8 @@ class FeedbackFlowTest extends ApiTestSupport {
         organizer.perform(put(manage + "/certificate", "{\"required\":true}")).andExpect(status().isOk())
                 .andExpect(jsonPath("$.survey.requiredForCertificate").value(true));
         alice.get("/api/events/" + event.getId()).andExpect(jsonPath("$.certificate").value("NEEDS_FEEDBACK"));
+        String inProfile = "$.semesters[*].events[?(@.id == '" + event.getId() + "')].certificate";
+        alice.get("/api/me/profile").andExpect(jsonPath(inProfile).value("NEEDS_FEEDBACK"));
         alice.post(certificate, "").andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.detail").value("填寫回饋問卷後才能取得參與證明"));
         bob.get("/api/events/" + event.getId()).andExpect(jsonPath("$.certificate").isEmpty());
@@ -118,6 +120,7 @@ class FeedbackFlowTest extends ApiTestSupport {
                 .andExpect(jsonPath("$.detail").value("已經填寫過了"));
         alice.get(form).andExpect(jsonPath("$.state").value("ANSWERED"));
         alice.get("/api/events/" + event.getId()).andExpect(jsonPath("$.certificate").value("AVAILABLE"));
+        alice.get("/api/me/profile").andExpect(jsonPath(inProfile).value("AVAILABLE"));
         String code = json(alice.post(certificate, "").andExpect(status().isOk())
                 .andExpect(jsonPath("$.valid").value(true)), "$.code");
         alice.post(certificate, "").andExpect(jsonPath("$.code").value(code));

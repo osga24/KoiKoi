@@ -106,7 +106,7 @@ const router = createBrowserRouter([
                 loader: ({ request }) => requireUser(request),
                 children: [
                   { path: "me/events", loader: me.myEventsLoader, element: <me.MyEvents /> },
-                  { path: "me/profile", loader: me.profileLoader, action: me.logoutAction, element: <me.ProfilePage /> },
+                  { path: "me/profile", loader: me.profileLoader, action: me.profileAction, element: <me.ProfilePage /> },
                   { path: "me/profile/edit", action: me.profileEditAction, element: <me.ProfileEdit /> },
                   { path: "events/:id/feedback", lazy: () => feedback().then((m) => ({ loader: m.formLoader, action: m.formAction, Component: m.Fill })) },
                   {

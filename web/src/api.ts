@@ -28,7 +28,7 @@ export type Me = {
   avatarId: string | null; bio: string; publicProfile: boolean; handle: string | null;
   needsWelcome: boolean; admin: boolean; menu: MenuItem[];
 };
-export type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null };
+export type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null; certificate: CertificateState | null };
 export type Profile = {
   totalCount: number; totalHours: number; thisSemesterCount: number;
   semesters: { semester: string; count: number; hours: number; events: ProfileEvent[] }[];

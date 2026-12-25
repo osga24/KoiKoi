@@ -155,7 +155,10 @@ type Me = {
 | GET | `/api/certificates/{code}` | `Certificate`（不需登入），驗證網址用；找不到 404 |
 
 ```ts
-type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null };
+type ProfileEvent = {
+  id: string; title: string; unitName: string; startTime: string; creditHours: number | null;
+  certificate: "AVAILABLE" | "NEEDS_FEEDBACK" | null; // 同 EventDetail.certificate；只有 GET /api/me/profile 的 semesters 會算，absent 與公開個人檔案一律 null
+};
 type Profile = {
   totalCount: number;
   totalHours: number;
