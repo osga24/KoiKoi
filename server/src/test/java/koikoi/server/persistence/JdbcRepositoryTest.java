@@ -34,6 +34,7 @@ import koikoi.core.event.EventDetails;
 import koikoi.core.event.Registration;
 import koikoi.core.event.RegistrationStatus;
 import koikoi.core.exception.EventFullException;
+import koikoi.core.profile.Certificate;
 import koikoi.core.repository.AnnouncementRepository;
 import koikoi.core.repository.EventRepository;
 import koikoi.core.repository.MemberRepository;
@@ -80,7 +81,7 @@ class JdbcRepositoryTest {
 
     @Test
     void flywayAppliesSchema() {
-        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("10");
+        assertThat(flyway.info().current().getVersion().getVersion()).isEqualTo("11");
         assertThat(flyway.info().pending()).isEmpty();
     }
 
@@ -310,6 +311,23 @@ class JdbcRepositoryTest {
         assertThat(found.getFirst().getEvent().checkedInCount()).isEqualTo(1);
         assertThat(found.get(1).isCheckedIn()).isFalse();
         assertThat(registrations.findByStudent(student())).isEmpty();
+    }
+
+    @Test
+    void certificateIssuedOnceAndSurvivesSave() {
+        Staff organizer = staff();
+        Event event = event(unit(), organizer, 10, NOW.minusDays(1));
+        Registration r = new Registration(event, student(), RegistrationStatus.REGISTERED,
+                NOW.minusDays(2), null, NOW.minusDays(1), CheckInType.MANUAL, organizer);
+        registrations.save(r);
+
+        Certificate first = registrations.issueCertificate(r, NOW);
+        assertThat(first.code()).matches("C[0-9A-Z]{16}");
+        assertThat(first.issuedAt()).isEqualTo(NOW);
+        registrations.save(r);
+        assertThat(registrations.issueCertificate(r, NOW.plusDays(1))).isEqualTo(first);
+        assertThat(registrations.findCertificate(first.code())).contains(first);
+        assertThat(registrations.findCertificate("C0")).isEmpty();
     }
 
     @Test

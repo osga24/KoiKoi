@@ -20,6 +20,7 @@ import org.springframework.web.bind.annotation.RestController;
 import koikoi.core.event.Registration;
 import koikoi.core.profile.ParticipationSummary;
 import koikoi.core.service.AuthService;
+import koikoi.core.service.CertificateService;
 import koikoi.core.service.EventService;
 import koikoi.core.user.User;
 import koikoi.server.ai.Images;
@@ -34,12 +35,14 @@ public class MeApi {
     private final EventService events;
     private final AuthService auth;
     private final Images images;
+    private final CertificateService certificates;
     private final Clock clock;
 
-    public MeApi(EventService events, AuthService auth, Images images, Clock clock) {
+    public MeApi(EventService events, AuthService auth, Images images, CertificateService certificates, Clock clock) {
         this.events = events;
         this.auth = auth;
         this.images = images;
+        this.certificates = certificates;
         this.clock = clock;
     }
 
@@ -98,6 +101,32 @@ public class MeApi {
         ParticipationSummary s = events.publicParticipation(user);
         return new PublicProfile(user.getId(), user.getHandle(), user.getName(), user.getAvatarId(), user.getBio(),
                 s.totalCount(), s.totalHours(), s.thisSemesterCount(), SemesterRecord.of(s));
+    }
+
+    /** 取得參與證明（已經取得過就是同一張）；沒報到、活動還沒結束或還沒填必要的回饋問卷都是 422。 */
+    @PostMapping("/events/{eventId}/certificate")
+    public CertificateView issueCertificate(User me, @PathVariable String eventId) {
+        return certificate(certificates.issue(me, eventId).code());
+    }
+
+    /** 驗證參與證明（不需登入）：學號遮住中間，報到被撤銷、取消報名或活動取消時 {@code valid} 為 false。 */
+    @GetMapping("/certificates/{code}")
+    public CertificateView certificate(@PathVariable String code) {
+        CertificateService.Verification v = certificates.verify(code);
+        Registration r = v.registration();
+        return new CertificateView(v.certificate().code(), v.certificate().issuedAt(), v.valid(),
+                r.getStudent().getName(), mask(r.getStudent().getStudentId()),
+                EventSummary.of(r.getEvent(), LocalDateTime.now(clock)), r.getCheckedInAt());
+    }
+
+    /** 只留前 3 碼和後 2 碼，看得出是哪位同學，網址外流也拿不到完整學號。 */
+    static String mask(String studentId) {
+        int n = studentId.length();
+        return n <= 5 ? studentId : studentId.substring(0, 3) + "*".repeat(n - 5) + studentId.substring(n - 2);
+    }
+
+    public record CertificateView(String code, LocalDateTime issuedAt, boolean valid, String name, String studentId,
+            EventSummary event, LocalDateTime checkedInAt) {
     }
 
     /** 報名時的內容；公開活動可以不送。 */

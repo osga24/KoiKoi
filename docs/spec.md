@@ -198,7 +198,7 @@
 | PRF-01 | 參與紀錄：已報到的活動，依學期分組，顯示場次與認證時數合計 | M1 |
 | PRF-02 | 缺席紀錄（只有本人看得到） | M1 |
 | PRF-03 | 公開個人檔案（預設關閉） | M1 |
-| PRF-04 | 參與證明，附驗證網址供他人查核 | M3 |
+| PRF-04 | 參與證明，附驗證網址供他人查核 | M1 |
 | PRF-05 | 匯出我的參與紀錄 CSV | M1 |
 | PRF-06 | 自訂頭貼、姓名、自我介紹與 ID（公開檔案網址用自訂 ID，沒設定就用隨機編號），分享時有預覽圖 | M1 |
 
@@ -230,6 +230,7 @@
 | FBK-03 | 開放期間報到過的參加者填寫一次；活動頁與「我的活動」列出待填問卷 | M1 |
 | FBK-04 | 統計報表：填寫率、每題的分布與平均、文字回答 | M1 |
 | FBK-05 | 匯出 CSV：報名名單加上每個人的回答 | M1 |
+| FBK-06 | 主辦者可設定填完問卷才能取得參與證明 | M1 |
 
 ---
 
@@ -462,8 +463,8 @@ koikoi/
 | `events` | id、unit_id、title、description、location、start_time、end_time、capacity、credit_hours、image_id、banner_id、cover_color、cover_layout、category、cancelled、created_by、created_at、updated_at | capacity ≥ 1；end_time > start_time；image_id、banner_id 參照 `images`，可為 null；cover_color 為 null 時用單位代表色；cover_layout 為 SPLIT、POSTER 或 CENTER，預設 SPLIT；category 為分類代碼，預設 OTHER |
 | `announcements` | id、unit_id、title、body、show_until（date）、created_by、created_at | 單位公告；刪除時直接刪掉，紀錄在 `audit_log` |
 | `images` | id、created_by、created_at、content_type、content（bytea） | 活動圖片（主辦者上傳或 AI 產生）；沒有活動用到的草稿超過一天刪除 |
-| `registrations` | event_id、user_id、status（`REGISTERED` / `CANCELLED`）、registered_at、cancelled_at、checked_in_at、check_in_type（`QR` / `MANUAL`）、checked_in_by | (event_id, user_id) 唯一 |
-| `surveys` | event_id、questions（JSON 文字）、opened_at、closed_at、updated_by、updated_at | 每場活動最多一份；有人填寫後不能改題目；opened_at 為 null 表示還沒開放 |
+| `registrations` | event_id、user_id、status（`REGISTERED` / `CANCELLED`）、registered_at、cancelled_at、checked_in_at、check_in_type（`QR` / `MANUAL`）、checked_in_by、certificate_code、certificate_issued_at | (event_id, user_id) 唯一；certificate_code 是參與證明的隨機驗證碼，第一次取得時產生，唯一 |
+| `surveys` | event_id、questions（JSON 文字）、opened_at、closed_at、required_for_certificate、updated_by、updated_at | 每場活動最多一份；有人填寫後不能改題目；opened_at 為 null 表示還沒開放；required_for_certificate 為 true 時填完問卷才能取得參與證明 |
 | `survey_responses` | event_id、user_id、answers（JSON 文字，依題目順序）、submitted_at | (event_id, user_id) 唯一；刪除問卷時一併刪除 |
 | `tickets` | ticket_id、user_id、last_used_step；M2 加上 public_key、bound_at、revoked_at | 每人最多一張有效票 |
 | `audit_log` | time、actor、action、target、detail | 應用程式只新增，不提供修改與刪除 |
@@ -890,7 +891,7 @@ M1 的完整合約（請求、回應、錯誤格式）在 `docs/api.md`。M2 再
 
 ### 15.3 M3（115-2 學期中）
 
-第 4 章標為 M3 的項目（參與證明、報名自訂問題、需核准的活動），加上主辦者數據統計、離線掃描評估。
+第 4 章標為 M3 的項目（報名自訂問題、需核准的活動），加上主辦者數據統計、離線掃描評估。
 
 ---
 

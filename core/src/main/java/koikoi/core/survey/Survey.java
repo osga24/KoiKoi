@@ -26,6 +26,7 @@ public class Survey {
     private List<Question> questions;
     private LocalDateTime openedAt;
     private LocalDateTime closedAt;
+    private boolean requiredForCertificate;
     private String updatedBy;
     private LocalDateTime updatedAt;
 
@@ -34,20 +35,22 @@ public class Survey {
      *
      * @param openedAt 最近一次開放的時間；沒開放過為 null
      * @param closedAt 開放後停止的時間；開放中或沒開放過為 null
+     * @param requiredForCertificate 填完問卷才能取得參與證明
      */
     public Survey(String eventId, List<Question> questions, LocalDateTime openedAt, LocalDateTime closedAt,
-            String updatedBy, LocalDateTime updatedAt) {
+            boolean requiredForCertificate, String updatedBy, LocalDateTime updatedAt) {
         this.eventId = eventId;
         this.questions = List.copyOf(questions);
         this.openedAt = openedAt;
         this.closedAt = closedAt;
+        this.requiredForCertificate = requiredForCertificate;
         this.updatedBy = updatedBy;
         this.updatedAt = updatedAt;
     }
 
     /** 建立問卷，先不開放；題目規則同 {@link #edit}。 */
     public static Survey of(Event event, List<Question> questions, String updatedBy, LocalDateTime now) {
-        return new Survey(event.getId(), clean(event, questions), null, null, updatedBy, now);
+        return new Survey(event.getId(), clean(event, questions), null, null, false, updatedBy, now);
     }
 
     /** 整份取代題目，開放狀態不變；去掉前後空白，題目不合法時丟出 {@link ValidationException}。 */
@@ -212,6 +215,15 @@ public class Survey {
 
     public LocalDateTime getClosedAt() {
         return closedAt;
+    }
+
+    public boolean isRequiredForCertificate() {
+        return requiredForCertificate;
+    }
+
+    /** 隨時可以改；只影響之後取得證明，已經發出的證明不受影響。 */
+    public void setRequiredForCertificate(boolean requiredForCertificate) {
+        this.requiredForCertificate = requiredForCertificate;
     }
 
     public String getUpdatedBy() {

@@ -796,3 +796,25 @@ select.fb-type { flex: 1 1 9rem; width: auto; max-width: 14rem; }
 /* 待填回饋的活動都已結束，但還有事要做，不要淡掉 */
 .fb-todo .ev h3 { color: var(--color-ink); }
 .fb-todo .ev .thumb { filter: none; opacity: 1; }
+
+/* 參與證明：拿到連結的人核對用，也要能印成一張 A4 */
+.narrow.cert { display: grid; gap: var(--space-lg); max-width: 40rem; }
+.narrow.cert > h1 { margin: 0; font-size: var(--text-3xl); }
+.cert-text { color: var(--color-ink); font-size: var(--text-lg); line-height: 1.9; }
+.cert-facts { display: grid; gap: var(--space-xs); margin: 0; }
+.cert-facts > div { display: grid; grid-template-columns: 5.5rem minmax(0, 1fr); gap: var(--space-sm); }
+.cert-facts dt { color: var(--color-muted); font-size: var(--text-sm); line-height: 1.75; }
+.cert-facts dd { margin: 0; overflow-wrap: anywhere; }
+.cert-qr { display: flex; align-items: center; gap: var(--space-md); margin: 0; padding-top: var(--space-lg); border-top: var(--rule-hair) solid var(--color-rule); }
+.cert-qr .qr { flex: none; width: 6rem; height: 6rem; }
+.cert-qr figcaption { min-width: 0; overflow-wrap: anywhere; }
+.cert-actions { margin: 0; }
+
+@page { size: A4; margin: 18mm; }
+@media print {
+  body { background: #fff; }
+  .bar, .skip, .loading-bar, .cert-actions { display: none !important; }
+  .page { max-width: none; padding: 0; }
+  .narrow.cert { --color-qr: #000; max-width: none; margin: 0; padding: 0; border: 0; box-shadow: none; background: none; break-inside: avoid; }
+  .cert, .cert * { color: #000 !important; }
+}

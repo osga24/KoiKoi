@@ -44,7 +44,8 @@ public class JdbcSurveyRepository extends JdbcRepository<String, Survey> impleme
     @Override
     protected Survey mapRow(ResultSet rs) throws SQLException {
         return new Survey(rs.getString("event_id"), json.readValue(rs.getString("questions"), QUESTIONS),
-                time(rs, "opened_at"), time(rs, "closed_at"), rs.getString("updated_by"), time(rs, "updated_at"));
+                time(rs, "opened_at"), time(rs, "closed_at"), rs.getBoolean("required_for_certificate"),
+                rs.getString("updated_by"), time(rs, "updated_at"));
     }
 
     @Override
@@ -54,6 +55,7 @@ public class JdbcSurveyRepository extends JdbcRepository<String, Survey> impleme
         p.put("questions", json.writeValueAsString(s.getQuestions()));
         p.put("opened_at", time(s.getOpenedAt()));
         p.put("closed_at", time(s.getClosedAt()));
+        p.put("required_for_certificate", s.isRequiredForCertificate());
         p.put("updated_by", s.getUpdatedBy());
         p.put("updated_at", time(s.getUpdatedAt()));
         return p;

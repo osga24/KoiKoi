@@ -1,12 +1,16 @@
 package koikoi.core.support;
 
+import java.time.LocalDateTime;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 import java.util.Set;
+import java.util.UUID;
 
 import koikoi.core.event.Registration;
+import koikoi.core.profile.Certificate;
 import koikoi.core.repository.RegistrationRepository;
 import koikoi.core.user.Student;
 
@@ -14,6 +18,7 @@ import koikoi.core.user.Student;
 public class InMemoryRegistrationRepository implements RegistrationRepository {
     private final Map<String, Registration> store = new LinkedHashMap<>();
     private final Set<String> checkedIn = new HashSet<>();
+    private final Map<String, Certificate> certificates = new LinkedHashMap<>();
 
     @Override
     public void save(Registration r) {
@@ -33,6 +38,17 @@ public class InMemoryRegistrationRepository implements RegistrationRepository {
     @Override
     public List<Registration> findByStudent(Student student) {
         return store.values().stream().filter(r -> r.getStudent().equals(student)).toList();
+    }
+
+    @Override
+    public Certificate issueCertificate(Registration r, LocalDateTime now) {
+        return certificates.computeIfAbsent(key(r), k -> new Certificate(UUID.randomUUID().toString(),
+                r.getEvent().getId(), r.getStudent().getId(), now));
+    }
+
+    @Override
+    public Optional<Certificate> findCertificate(String code) {
+        return certificates.values().stream().filter(c -> c.code().equals(code)).findFirst();
     }
 
     public List<Registration> findByEvent(String eventId) {

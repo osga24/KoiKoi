@@ -85,6 +85,7 @@ type EventDetail = EventSummary & {
   canRegister: boolean;    // 現在按「報名」會被接受（學生、開放報名、沒有有效報名）
   canCancel: boolean;      // 現在可以取消報名（有效報名、尚未開始、尚未報到）
   feedback: FeedbackState | null; // 目前使用者的回饋問卷狀態；沒有問卷為 null。只有 GET /api/events/{id} 會算，其他回傳 EventDetail 的端點一律 null
+  certificate: "AVAILABLE" | "NEEDS_FEEDBACK" | null; // 參與證明：可以取得 / 要先填回饋問卷；沒報到、活動還沒結束為 null。只有 GET /api/events/{id} 會算
 };
 
 type MenuItem = { key: "EXPLORE" | "MY_EVENTS" | "MANAGE" | "PROFILE"; label: string; path: string };
@@ -150,6 +151,8 @@ type Me = {
 | PUT | `/api/me/avatar` | body 是圖片本身（`image/jpeg` 或 `image/png`，5 MB 內），回傳 `Me`；前端先裁成 512×512 JPEG。和活動圖片共用每天上限 |
 | DELETE | `/api/me/avatar` | `Me` |
 | GET | `/api/users/{id 或自訂 ID}` | `PublicProfile`（不需登入）；自訂 ID 不分大小寫；沒公開或不存在一律 404 |
+| POST | `/api/events/{id}/certificate` | `Certificate`；取得參與證明，取得過就回傳同一張；沒報到、活動還沒結束 422「報到過的參加者在活動結束後才能取得參與證明」，主辦者要求先填回饋問卷而還沒填 422「填寫回饋問卷後才能取得參與證明」 |
+| GET | `/api/certificates/{code}` | `Certificate`（不需登入），驗證網址用；找不到 404 |
 
 ```ts
 type ProfileEvent = { id: string; title: string; unitName: string; startTime: string; creditHours: number | null };
@@ -165,6 +168,16 @@ type PublicProfile = {
   id: string; handle: string | null; name: string; avatarId: string | null; bio: string;
   totalCount: number; totalHours: number; thisSemesterCount: number;
   semesters: Profile["semesters"];
+};
+// 參與證明；驗證碼隨機產生，學號只留前 3 碼和後 2 碼（例："B11****67"）
+type Certificate = {
+  code: string;
+  issuedAt: string;        // 第一次取得的時間
+  valid: boolean;          // false = 報到被撤銷、取消報名或活動已取消；回饋問卷的要求只管能不能取得，不會讓已發出的證明失效
+  name: string;
+  studentId: string;
+  event: EventSummary;
+  checkedInAt: string | null; // valid 為 false 時可能是 null
 };
 ```
 
@@ -302,6 +315,7 @@ AI 只回傳草稿，不會存檔；主辦者確認後再用上面的建立/編�
 主辦者可以替活動加一份回饋問卷（選用，不加就沒有），隨時可以先建好題目；建好後不會自動開放，由主辦者在活動開始後自己按開放、停止，停止後可以再開放。
 開放期間**報到過**的參加者可以填寫一次，送出後不能修改。開放時推播通知報到過、還沒填的參加者（再次開放也一樣）。
 有人填寫後題目就鎖住，只能刪除整份問卷（已收到的回覆一併刪除）。已取消的活動不能建立問卷，也不能開放。
+主辦者可以設定填完問卷才能取得參與證明（隨時可改，已經發出的證明不受影響）。
 
 | 方法 | 路徑 | 請求 | 回應 |
 |---|---|---|---|
@@ -312,6 +326,7 @@ AI 只回傳草稿，不會存檔；主辦者確認後再用上面的建立/編�
 | PUT | `/api/manage/events/{id}/feedback` | `{ questions: Question[] }` | `FeedbackReport`；建立或整份取代，開放狀態不變；權限同編輯活動；已有人填寫 422「已經有人填寫，不能修改題目」 |
 | POST | `/api/manage/events/{id}/feedback/open` | | `FeedbackReport`；開放填寫並推播通知；權限同編輯活動；活動還沒開始、已取消、已經開放中都是 422 |
 | POST | `/api/manage/events/{id}/feedback/close` | | `FeedbackReport`；停止填寫；權限同編輯活動；沒有開放中 422 |
+| PUT | `/api/manage/events/{id}/feedback/certificate` | `{ required: boolean }` | `FeedbackReport`；設定填完問卷才能取得參與證明；權限同編輯活動 |
 | DELETE | `/api/manage/events/{id}/feedback` | | `204`；權限同編輯活動 |
 | GET | `/api/manage/events/{id}/feedback.csv` | | CSV 檔：報名名單的欄位（同 `guests.csv`）加上「填答時間」和每題一欄；多選以「、」連接；沒填的人留空；權限同名單 |
 
@@ -353,6 +368,7 @@ type FeedbackReport = {
     locked: boolean;       // 已有人填寫，不能改題目
     openedAt: string | null; // 最近一次開放的時間；null = 還沒開放過
     closedAt: string | null; // 停止的時間；開放中或還沒開放過為 null
+    requiredForCertificate: boolean; // 填完問卷才能取得參與證明
   } | null;
   responses: number;       // 已填寫人數
   eligible: number;        // 報到人數，也就是可以填寫的人數

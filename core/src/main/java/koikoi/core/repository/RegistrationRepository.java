@@ -1,8 +1,11 @@
 package koikoi.core.repository;
 
+import java.time.LocalDateTime;
 import java.util.List;
+import java.util.Optional;
 
 import koikoi.core.event.Registration;
+import koikoi.core.profile.Certificate;
 import koikoi.core.user.Student;
 
 public interface RegistrationRepository {
@@ -14,4 +17,9 @@ public interface RegistrationRepository {
 
     /** 學生的所有報名紀錄，各自帶著活動與單位。 */
     List<Registration> findByStudent(Student student);
+
+    /** 發參與證明：這筆報名已經有就回傳原本那張，沒有才產生隨機驗證碼。 */
+    Certificate issueCertificate(Registration registration, LocalDateTime now);
+
+    Optional<Certificate> findCertificate(String code);
 }

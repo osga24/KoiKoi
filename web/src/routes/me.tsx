@@ -1,8 +1,8 @@
 import { lazy, Suspense, useEffect, useState, type CSSProperties, type ReactNode } from "react";
 import { Form, Link, redirect, useActionData, useFetcher, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { encode } from "uqr";
-import { api, ApiError, failure, load, type EventSummary, type Me, type Profile, type PublicProfile } from "../api";
-import { Alert, Avatar, EventList, Icon, ShareLink, Submit, day, time, useMe } from "../ui";
+import { api, ApiError, failure, load, type Certificate, type EventSummary, type Me, type Profile, type PublicProfile } from "../api";
+import { Alert, Avatar, EventList, Icon, ShareLink, Submit, day, fullDay, hours, time, useMe } from "../ui";
 import { unsubscribe } from "../push";
 import { standalone } from "./install";
 
@@ -62,12 +62,12 @@ function useWakeLock() {
   }, []);
 }
 
-function Qr({ text }: { text: string }) {
+function Qr({ text, label }: { text: string; label: string }) {
   const { data, size } = encode(text, { ecc: "M", border: 0 });
   let d = "";
   data.forEach((row, y) => row.forEach((on, x) => { if (on) d += `M${x} ${y}h1v1h-1z`; }));
   return (
-    <svg className="qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label="報到 QR 碼">
+    <svg className="qr" viewBox={`0 0 ${size} ${size}`} shapeRendering="crispEdges" role="img" aria-label={label}>
       <path d={d} />
     </svg>
   );
@@ -115,7 +115,7 @@ export function Ticket() {
       <h1 className="visually-hidden">報到 QR</h1>
       <figure>
         <div className="qr-box" aria-busy={!ticket}>
-          {ticket ? <Qr text={ticket.code} /> : <span className="qr-skeleton" />}
+          {ticket ? <Qr text={ticket.code} label="報到 QR 碼" /> : <span className="qr-skeleton" />}
         </div>
         {ticket && (
           <span key={ticket.code} className="drain" style={{ "--refresh": `${ticket.refreshIn}s` } as CSSProperties} aria-hidden="true" />
@@ -358,5 +358,47 @@ export function UserPage() {
       <Head who={p} />
       <Participation p={p} empty={<p>還沒有參與紀錄</p>} />
     </>
+  );
+}
+
+export const certificateLoader = ({ params, request }: LoaderFunctionArgs) => load<Certificate>(request, `/api/certificates/${params.code}`);
+
+/** 參與證明，也是驗證頁：不需登入，拿到連結或掃 QR 的人都能核對。 */
+export function CertificatePage() {
+  const c = useLoaderData<typeof certificateLoader>();
+  const e = c.event;
+  const url = `${location.origin}/certificates/${c.code}`;
+  return (
+    <article className="narrow cert">
+      <title>{`參與證明 - ${e.title} - KoiKoi`}</title>
+      <p className="state line" data-tone={c.valid ? "ok" : undefined}>
+        <Icon name={c.valid ? "ok" : "no"} />{c.valid ? "有效" : "這張參與證明已失效"}
+      </p>
+      <h1>參與證明</h1>
+      {/* 失效時（報到被撤銷等）沒有報到時間，也不再證明什麼，只留活動資料供核對 */}
+      {c.valid && c.checkedInAt ? (
+        <p className="cert-text">
+          茲證明 <b>{c.name}</b>（學號 <span className="num">{c.studentId}</span>）參加{e.unit.name}主辦之「{e.title}」，並於
+          <span className="num"> {fullDay(c.checkedInAt)} {time(c.checkedInAt)} </span>完成報到。
+        </p>
+      ) : (
+        <p className="cert-text">{e.unit.name}「{e.title}」</p>
+      )}
+      <dl className="cert-facts">
+        <div><dt>活動時間</dt><dd className="num">{fullDay(e.startTime)} {hours(e.startTime, e.endTime)}</dd></div>
+        <div><dt>地點</dt><dd>{e.location}</dd></div>
+        {e.creditHours != null && <div><dt>認證時數</dt><dd className="num">{e.creditHours} 小時</dd></div>}
+        <div><dt>證明編號</dt><dd className="num">{c.code}</dd></div>
+        <div><dt>核發日期</dt><dd className="num">{fullDay(c.issuedAt)}</dd></div>
+      </dl>
+      <figure className="cert-qr">
+        <Qr text={url} label="驗證網址 QR 碼" />
+        <figcaption className="meta">{url}</figcaption>
+      </figure>
+      <div className="row actions cert-actions">
+        {c.valid && <button type="button" className="btn" onClick={() => window.print()}>列印</button>}
+        <ShareLink path={`/certificates/${c.code}`} title={`${c.name}的參與證明`} />
+      </div>
+    </article>
   );
 }

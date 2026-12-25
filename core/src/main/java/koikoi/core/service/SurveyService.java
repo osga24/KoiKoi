@@ -172,6 +172,18 @@ public class SurveyService {
     private record Notice(Event event, List<Student> recipients) {
     }
 
+    /** 設定填完問卷才能取得參與證明；有人填寫後也能改，已經發出的證明不受影響。 */
+    public void requireForCertificate(User operator, String eventId, boolean required) {
+        tx.inTransaction(() -> {
+            Event event = lock(eventId);
+            operator.require(Action.EDIT_EVENT, event.getUnit());
+            Survey survey = require(eventId);
+            survey.setRequiredForCertificate(required);
+            surveys.save(survey);
+            audit.append(operator, "SET_SURVEY_CERTIFICATE", eventId, required ? "需填寫" : "不需填寫");
+        });
+    }
+
     /** 刪除問卷，已收到的回覆一併刪除。 */
     public void remove(User operator, String eventId) {
         tx.inTransaction(() -> {

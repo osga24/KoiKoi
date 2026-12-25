@@ -32,6 +32,7 @@ import koikoi.core.repository.UserRepository;
 import koikoi.core.search.EventMatcher;
 import koikoi.core.service.AnnouncementService;
 import koikoi.core.service.AuthService;
+import koikoi.core.service.CertificateService;
 import koikoi.core.service.CheckInService;
 import koikoi.core.service.EventFinder;
 import koikoi.core.service.EventService;
@@ -122,6 +123,12 @@ public class CoreConfig {
             RegistrationRepository registrations, TransactionRunner tx, AuditLog audit,
             NotificationChannel notifications, Clock clock) {
         return new SurveyService(surveys, events, registrations, tx, audit, notifications, clock);
+    }
+
+    @Bean
+    CertificateService certificateService(RegistrationRepository registrations, SurveyRepository surveys,
+            UserRepository users, Clock clock) {
+        return new CertificateService(registrations, surveys, users, clock);
     }
 
     @Bean

@@ -31,7 +31,7 @@ import koikoi.core.unit.UnitType;
 import koikoi.core.user.Student;
 import koikoi.core.user.User;
 
-/** 回饋問卷：主辦者建立題目、開放填寫，報到過的學生填寫，主辦者看統計、匯出、停止，最後刪除。 */
+/** 回饋問卷：主辦者建立題目、開放填寫、要求填完才發參與證明，報到過的學生填寫後取得證明，主辦者看統計、匯出、停止，最後刪除。 */
 class FeedbackFlowTest extends ApiTestSupport {
     @Autowired
     AuthService auth;
@@ -100,12 +100,33 @@ class FeedbackFlowTest extends ApiTestSupport {
         bob.get(form).andExpect(jsonPath("$.state").value("NOT_ELIGIBLE"));
         bob.post(form, "{\"answers\":[[\"5\"],[]]}").andExpect(status().isUnprocessableContent());
 
+        // 活動已結束：主辦者要求填完問卷才發參與證明，沒填之前拿不到
+        String certificate = "/api/events/" + event.getId() + "/certificate";
+        alice.perform(put(manage + "/certificate", "{\"required\":true}")).andExpect(status().isForbidden());
+        organizer.perform(put(manage + "/certificate", "{\"required\":true}")).andExpect(status().isOk())
+                .andExpect(jsonPath("$.survey.requiredForCertificate").value(true));
+        alice.get("/api/events/" + event.getId()).andExpect(jsonPath("$.certificate").value("NEEDS_FEEDBACK"));
+        alice.post(certificate, "").andExpect(status().isUnprocessableContent())
+                .andExpect(jsonPath("$.detail").value("填寫回饋問卷後才能取得參與證明"));
+        bob.get("/api/events/" + event.getId()).andExpect(jsonPath("$.certificate").isEmpty());
+        bob.post(certificate, "").andExpect(status().isUnprocessableContent());
+
         alice.post(form, "{\"answers\":[[],[]]}").andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.detail").value("第 1 題必填"));
         alice.post(form, "{\"answers\":[[\"5\"],[\"點心\",\"講者\"]]}").andExpect(status().isNoContent());
         alice.post(form, "{\"answers\":[[\"4\"],[]]}").andExpect(status().isUnprocessableContent())
                 .andExpect(jsonPath("$.detail").value("已經填寫過了"));
         alice.get(form).andExpect(jsonPath("$.state").value("ANSWERED"));
+        alice.get("/api/events/" + event.getId()).andExpect(jsonPath("$.certificate").value("AVAILABLE"));
+        String code = json(alice.post(certificate, "").andExpect(status().isOk())
+                .andExpect(jsonPath("$.valid").value(true)), "$.code");
+        alice.post(certificate, "").andExpect(jsonPath("$.code").value(code));
+        new Browser().get("/api/certificates/" + code).andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("王小明"))
+                .andExpect(jsonPath("$.studentId").value("Z11****01"))
+                .andExpect(jsonPath("$.event.id").value(event.getId()))
+                .andExpect(jsonPath("$.checkedInAt").isNotEmpty());
+        new Browser().get("/api/certificates/nope").andExpect(status().isNotFound());
         alice.get("/api/me/feedback").andExpect(jsonPath("$.length()").value(0));
 
         organizer.get(manage)

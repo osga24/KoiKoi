@@ -97,6 +97,7 @@ const router = createBrowserRouter([
               { path: "events/:id", loader: explore.eventLoader, action: explore.eventAction, element: <explore.EventPage /> },
               { path: "units/:id", loader: explore.unitLoader, element: <explore.UnitPage /> },
               { path: "users/:id", loader: me.userLoader, element: <me.UserPage /> },
+              { path: "certificates/:code", loader: me.certificateLoader, element: <me.CertificatePage /> },
               { path: "login", action: auth.loginAction, element: <auth.Login /> },
               { path: "login/verify", action: auth.verifyAction, element: <auth.Verify /> },
               { path: "welcome", loader: auth.welcomeLoader, action: auth.welcomeAction, element: <auth.Welcome /> },

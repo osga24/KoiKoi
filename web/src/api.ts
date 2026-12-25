@@ -20,6 +20,7 @@ export type EventDetail = EventSummary & {
   description: string; bannerId: string | null; coverLayout: CoverLayout; inviteCode: string | null; canManage: boolean; canRegister: boolean; canCancel: boolean;
   registration: { active: boolean; registeredAt: string; checkedInAt: string | null } | null;
   feedback: FeedbackState | null;
+  certificate: CertificateState | null;
 };
 export type MenuItem = { key: "EXPLORE" | "MY_EVENTS" | "MANAGE" | "PROFILE"; label: string; path: string };
 export type Me = {
@@ -41,12 +42,15 @@ export type Guest = {
 };
 export type QuestionType = "TEXT" | "SINGLE" | "MULTI" | "RATING";
 export type Question = { type: QuestionType; title: string; required: boolean; options: string[] };
+export type CertificateState = "AVAILABLE" | "NEEDS_FEEDBACK";
+/** studentId 中間已遮住；報到被撤銷或活動取消時 valid 為 false。 */
+export type Certificate = { code: string; issuedAt: string; valid: boolean; name: string; studentId: string; event: EventSummary; checkedInAt: string | null };
 export type FeedbackState = "NOT_YET" | "OPEN" | "ANSWERED" | "CLOSED" | "NOT_ELIGIBLE";
 export type FeedbackForm = { event: EventSummary; questions: Question[]; state: FeedbackState; stateLabel: string };
 export type QuestionResult = { answered: number; counts: number[]; average: number | null; texts: string[] };
 export type FeedbackReport = {
   event: EventDetail;
-  survey: { questions: Question[]; locked: boolean; openedAt: string | null; closedAt: string | null } | null;
+  survey: { questions: Question[]; locked: boolean; openedAt: string | null; closedAt: string | null; requiredForCertificate: boolean } | null;
   responses: number; eligible: number; results: QuestionResult[];
 };
 export type Problem = { status: number; detail: string; code?: string; errors?: string[]; result?: CheckInResult };

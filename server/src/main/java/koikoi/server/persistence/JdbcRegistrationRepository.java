@@ -2,9 +2,11 @@ package koikoi.server.persistence;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
+import java.time.LocalDateTime;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Optional;
 
 import org.springframework.jdbc.core.simple.JdbcClient;
 import org.springframework.stereotype.Repository;
@@ -13,6 +15,7 @@ import koikoi.core.event.CheckInType;
 import koikoi.core.event.Event;
 import koikoi.core.event.Registration;
 import koikoi.core.event.RegistrationStatus;
+import koikoi.core.profile.Certificate;
 import koikoi.core.repository.RegistrationRepository;
 import koikoi.core.user.Student;
 
@@ -78,5 +81,34 @@ public class JdbcRegistrationRepository implements RegistrationRepository {
                 .param("userId", student.getId())
                 .query((rs, n) -> mapRegistration(rs, JdbcEventRepository.mapEvent(rs), student))
                 .list();
+    }
+
+    /** 兩個人同時按也只會留下第一張：已經有驗證碼就不覆寫。 */
+    @Override
+    public Certificate issueCertificate(Registration registration, LocalDateTime now) {
+        return jdbc.sql("UPDATE registrations SET certificate_code = COALESCE(certificate_code, :code),"
+                + " certificate_issued_at = COALESCE(certificate_issued_at, :now)"
+                + " WHERE event_id = :eventId AND user_id = :userId"
+                + " RETURNING event_id, user_id, certificate_code, certificate_issued_at")
+                .param("code", JdbcRepository.randomId('C'))
+                .param("now", JdbcRepository.time(now))
+                .param("eventId", registration.getEvent().getId())
+                .param("userId", registration.getStudent().getId())
+                .query((rs, n) -> mapCertificate(rs))
+                .single();
+    }
+
+    @Override
+    public Optional<Certificate> findCertificate(String code) {
+        return jdbc.sql("SELECT event_id, user_id, certificate_code, certificate_issued_at FROM registrations"
+                + " WHERE certificate_code = :code")
+                .param("code", code)
+                .query((rs, n) -> mapCertificate(rs))
+                .optional();
+    }
+
+    private static Certificate mapCertificate(ResultSet rs) throws SQLException {
+        return new Certificate(rs.getString("certificate_code"), rs.getString("event_id"), rs.getString("user_id"),
+                JdbcRepository.time(rs, "certificate_issued_at"));
     }
 }

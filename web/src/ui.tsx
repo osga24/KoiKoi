@@ -7,10 +7,12 @@ export const useMe = () => (useRouteLoaderData("root") as { user: Me | null }).u
 const dayFmt = new Intl.DateTimeFormat("zh-TW", { month: "numeric", day: "numeric", weekday: "short" });
 const dateFmt = new Intl.DateTimeFormat("zh-TW", { month: "long", day: "numeric" });
 const weekdayFmt = new Intl.DateTimeFormat("zh-TW", { weekday: "short" });
+const fullFmt = new Intl.DateTimeFormat("zh-TW", { year: "numeric", month: "long", day: "numeric" });
 // 後端給台北時間、不帶時區（可能有微秒）；只取到分鐘，當成裝置當地時間解析，Safari 也吃得下
 const date = (s: string) => new Date(s.slice(0, 16));
 export const day = (s: string) => dayFmt.format(date(s));
 export const time = (s: string) => s.slice(11, 16);
+export const fullDay = (s: string) => fullFmt.format(date(s));
 const sameDay = (start: string, end: string) => start.slice(0, 10) === end.slice(0, 10);
 export const hours = (start: string, end: string) =>
   sameDay(start, end) ? `${time(start)}–${time(end)}` : `${time(start)} 至 ${day(end)} ${time(end)}`;

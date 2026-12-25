@@ -66,7 +66,7 @@ public class FeedbackApi {
         Survey s = r.survey();
         return new FeedbackReport(EventDetail.of(events.view(me, eventId), LocalDateTime.now(clock)),
                 s == null ? null : new SurveyInfo(s.getQuestions(), !r.responses().isEmpty(), s.getOpenedAt(),
-                        s.getClosedAt()),
+                        s.getClosedAt(), s.isRequiredForCertificate()),
                 r.responses().size(), e.checkedInCount(), s == null ? List.of() : s.summarize(r.responses()));
     }
 
@@ -88,6 +88,13 @@ public class FeedbackApi {
         return report(me, eventId);
     }
 
+    @PutMapping("/manage/events/{eventId}/feedback/certificate")
+    public FeedbackReport requireForCertificate(User me, @PathVariable String eventId,
+            @RequestBody CertificateInput in) {
+        surveys.requireForCertificate(me, eventId, in.required());
+        return report(me, eventId);
+    }
+
     @DeleteMapping("/manage/events/{eventId}/feedback")
     public ResponseEntity<Void> remove(User me, @PathVariable String eventId) {
         surveys.remove(me, eventId);
@@ -100,10 +107,10 @@ public class FeedbackApi {
 
     /**
      * {@code locked}：已有人填寫，不能改題目。{@code openedAt} 為 null 表示還沒開放過；
-     * 有 {@code closedAt} 表示已停止。
+     * 有 {@code closedAt} 表示已停止。{@code requiredForCertificate}：填完問卷才能取得參與證明。
      */
     public record SurveyInfo(List<Question> questions, boolean locked, LocalDateTime openedAt,
-            LocalDateTime closedAt) {
+            LocalDateTime closedAt, boolean requiredForCertificate) {
     }
 
     /** {@code survey} 為 null 表示還沒有問卷；{@code eligible} 是報到人數。 */
@@ -115,5 +122,8 @@ public class FeedbackApi {
     }
 
     public record QuestionsInput(List<Question> questions) {
+    }
+
+    public record CertificateInput(boolean required) {
     }
 }

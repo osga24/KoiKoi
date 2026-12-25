@@ -1,6 +1,6 @@
 import { useEffect, useRef, useState, type CSSProperties, type ReactNode } from "react";
 import { flushSync } from "react-dom";
-import { Form, Link, redirect, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { Form, Link, redirect, useActionData, useLoaderData, useNavigation, useSubmit, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
 import { api, failure, load, type FeedbackForm, type FeedbackReport, type Question, type QuestionResult, type QuestionType } from "../api";
 import { Alert, Confirm, Icon, Leave, ShareLink, Sheet, Submit, UnitMark, day, time, useUnsaved } from "../ui";
 
@@ -100,10 +100,13 @@ export const reportLoader = ({ params, request }: LoaderFunctionArgs) =>
   load<FeedbackReport>(request, `/api/manage/events/${params.id}/feedback`);
 
 export async function reportAction({ params, request }: ActionFunctionArgs) {
-  const intent = (await request.formData()).get("intent");
+  const form = await request.formData();
+  const intent = form.get("intent");
   const path = `/api/manage/events/${params.id}/feedback`;
   try {
-    await (intent === "delete" ? api(path, { method: "DELETE" }) : api(`${path}/${intent}`, { method: "POST" }));
+    await (intent === "delete" ? api(path, { method: "DELETE" })
+      : intent === "certificate" ? api(`${path}/certificate`, { method: "PUT", body: { required: form.get("required") === "on" } })
+      : api(`${path}/${intent}`, { method: "POST" }));
     return null;
   } catch (e) {
     return failure(e, request);
@@ -127,6 +130,10 @@ function phase(r: FeedbackReport) {
 export function Report() {
   const r = useLoaderData<typeof reportLoader>();
   const data = useActionData<typeof reportAction>();
+  const submit = useSubmit();
+  const nav = useNavigation();
+  // 送出中先顯示新值；失敗時回到伺服器的值
+  const required = nav.formData?.get("intent") === "certificate" ? nav.formData.get("required") === "on" : r.survey?.requiredForCertificate;
   const { event: e, survey } = r;
   const base = `/manage/events/${e.id}/feedback`;
   return (
@@ -149,6 +156,15 @@ export function Report() {
               <div><dt>已填寫</dt><dd className="num">{r.responses} / {r.eligible}</dd></div>
               <div><dt>填寫率</dt><dd className="num">{percent(r.responses, r.eligible)}%</dd></div>
             </dl>
+            {e.status !== "CANCELLED" && (
+              <Form method="post" className="toggle">
+                <input type="hidden" name="intent" value="certificate" />
+                <label>
+                  填寫完才能取得參與證明
+                  <input type="checkbox" name="required" checked={required} onChange={(ev) => submit(ev.currentTarget.form)} {...{ switch: "" }} />
+                </label>
+              </Form>
+            )}
             <div className="row actions">
               {survey.openedAt && !survey.closedAt ? (
                 <Form method="post"><Submit className="btn btn--line" name="intent" value="close">停止填寫</Submit></Form>

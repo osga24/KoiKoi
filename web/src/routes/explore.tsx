@@ -1,6 +1,6 @@
 import { lazy, Suspense, use, useState, type CSSProperties, type ReactNode } from "react";
-import { Form, Link, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
-import { api, failure, type Announcement, type Category, type EventDetail, type EventSummary, type Unit } from "../api";
+import { Form, Link, redirect, useActionData, useLoaderData, type ActionFunctionArgs, type LoaderFunctionArgs } from "react-router";
+import { api, failure, type Announcement, type Category, type Certificate, type EventDetail, type EventSummary, type Unit } from "../api";
 import { Alert, Confirm, Cover, EventList, ShareLink, Icon, Status, Submit, Thumb, UnitMark, day, dayLabel, hours, time, useMe } from "../ui";
 import { NotifyButton } from "../push";
 
@@ -161,6 +161,10 @@ export const eventLoader = ({ params, request }: LoaderFunctionArgs) => {
 export async function eventAction({ params, request }: ActionFunctionArgs) {
   const form = await request.formData();
   try {
+    if (form.get("intent") === "certificate") {
+      const c = await api<Certificate>(`/api/events/${params.id}/certificate`, { method: "POST" });
+      return redirect(`/certificates/${c.code}`);
+    }
     await api(`/api/events/${params.id}/registration`, form.get("intent") === "cancel"
       ? { method: "DELETE" }
       : { method: "POST", body: { inviteCode: form.get("inviteCode") } });
@@ -242,6 +246,10 @@ export function EventPage() {
           )}
           {e.feedback === "OPEN" && <Link className="btn" to={`/events/${e.id}/feedback`}>填寫回饋</Link>}
           {e.feedback === "ANSWERED" && <p className="state" data-tone="ok">已填寫回饋</p>}
+          {e.certificate === "AVAILABLE" && (
+            <Form method="post"><Submit className="btn btn--line" name="intent" value="certificate">參與證明</Submit></Form>
+          )}
+          {e.certificate === "NEEDS_FEEDBACK" && <p className="state">填寫回饋問卷後才能取得參與證明</p>}
           {e.canManage && <Link className="btn btn--quiet" to={`/manage/events/${e.id}`}>管理活動</Link>}
         </div>
       </section>
